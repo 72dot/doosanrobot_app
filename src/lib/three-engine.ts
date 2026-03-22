@@ -24,17 +24,17 @@ class ThreeViewerEngine {
 
   // Configurations
   private configUrlParams: { modelFile: string; configFile: string | null; targetTitle: string; modelPath: string; envPath: string; envFile: string; visuals: any } | null = null;
-  
+
   // Joints & Limits
   private loadedJoints: Record<string, THREE.Object3D> = {};
   private jointRings: Record<string, THREE.Mesh> = {};
   private jointAnimations: Record<string, any> = {};
   public JOINT_CONFIG: JointConfig[] = []; // Used internally, also pushed to Zustand
-  
+
   private ringFades: Record<string, any> = {};
   private easeInOutExpo = gsap.parseEase("expo.inOut");
   private baseScale = 1.0;
-  
+
   // Gyro / device tracking
   private identity = new THREE.Quaternion();
   private lastQ: THREE.Quaternion | null = null;
@@ -106,18 +106,13 @@ class ThreeViewerEngine {
     this.composer.addPass(bloomPass);
     this.composer.addPass(outputPass);
 
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.0);
-    this.scene.add(ambientLight);
-    const dirLight = new THREE.DirectionalLight(0xffffff, 0.0);
-    dirLight.position.set(5, 10, 7.5);
-    dirLight.castShadow = true;
-    this.scene.add(dirLight);
-    const fillLight = new THREE.DirectionalLight(0xeef4ff, 0.0);
-    fillLight.position.set(-5, 0, 5);
-    this.scene.add(fillLight);
-    const backLight = new THREE.DirectionalLight(0xffffff, 0.0);
-    backLight.position.set(0, 5, -10);
-    this.scene.add(backLight);
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.0); this.scene.add(ambientLight);
+    const frontLight = new THREE.DirectionalLight(0xffffff, 0.03); frontLight.position.set(5, 10, 7.5); frontLight.castShadow = true; this.scene.add(frontLight);
+    frontLight.shadow.bias = -0.001; // 표면 사선 방지
+    const leftLight = new THREE.DirectionalLight(0xffffff, 0.01); leftLight.position.set(-5, 0, 5); leftLight.castShadow = true; this.scene.add(leftLight);
+    leftLight.shadow.bias = -0.001; // 표면 사선 방지
+    const topLight = new THREE.DirectionalLight(0xffffff, 0.02); topLight.position.set(0, 5, -10); topLight.castShadow = true; this.scene.add(topLight);
+    topLight.shadow.bias = -0.001; // 표면 사선 방지
 
     this.modelGroup = new THREE.Group();
     this.scene.add(this.modelGroup);
@@ -217,7 +212,7 @@ class ThreeViewerEngine {
             }
           }
         });
-        
+
         this.JOINT_CONFIG = finalJointConfig;
         useViewerStore.getState().setJoints(this.JOINT_CONFIG);
       }
@@ -240,9 +235,9 @@ class ThreeViewerEngine {
     const fragmentShader = `uniform vec4 colorInner; uniform vec4 colorOuter; varying vec2 vUv; void main() { float dist = distance(vUv, vec2(0.5)); float t = smoothstep(0.0, 0.5, dist); gl_FragColor = mix(colorInner, colorOuter, t); }`;
     const geometry = new THREE.PlaneGeometry(config.radius * 2, config.radius * 2);
     const material = new THREE.ShaderMaterial({
-      uniforms: { 
-        colorInner: { value: new THREE.Vector4(...config.color_inner) }, 
-        colorOuter: { value: new THREE.Vector4(...config.color_outer) } 
+      uniforms: {
+        colorInner: { value: new THREE.Vector4(...config.color_inner) },
+        colorOuter: { value: new THREE.Vector4(...config.color_outer) }
       },
       vertexShader, fragmentShader, transparent: true, depthWrite: false, side: THREE.DoubleSide
     });
@@ -275,7 +270,7 @@ class ThreeViewerEngine {
   }
 
   private loadEnvironmentAndModel() {
-    if(!this.configUrlParams || !this.scene) return;
+    if (!this.configUrlParams || !this.scene) return;
     new HDRLoader().setPath(this.configUrlParams.envPath).load(this.configUrlParams.envFile, env => {
       env.mapping = THREE.EquirectangularReflectionMapping;
       this.scene!.environment = env;
@@ -307,7 +302,7 @@ class ThreeViewerEngine {
             model.position.z -= basePos.z;
           }
         }
-        
+
         if (visuals.base_plate && visuals.base_plate.enabled) {
           let targetObj: THREE.Object3D = model;
           const pConf = visuals.base_plate;
@@ -323,7 +318,7 @@ class ThreeViewerEngine {
           if (foundObj) {
             foundObj.rotation.order = 'ZYX';
             this.loadedJoints[config.id] = foundObj;
-            useViewerStore.getState().setLogicalTarget(config.id, THREE.MathUtils.radToDeg(foundObj.rotation[config.axis as 'x'|'y'|'z']));
+            useViewerStore.getState().setLogicalTarget(config.id, THREE.MathUtils.radToDeg(foundObj.rotation[config.axis as 'x' | 'y' | 'z']));
             this.createJointRing(foundObj, config.id, visuals.joint_rings);
           }
         });
@@ -336,19 +331,19 @@ class ThreeViewerEngine {
               mesh.castShadow = false; mesh.receiveShadow = false;
             } else {
               mesh.castShadow = true; mesh.receiveShadow = true;
-              mat.envMapIntensity = 1.5;
-              if (mat.metalness < 0.5) mat.metalness = 1.0;
-              if (mat.roughness > 0.5) mat.roughness = 0.5;
+              //mat.envMapIntensity = 1.5;
+              mat.metalness = 0.2;
+              mat.roughness = 0.6;
               mat.needsUpdate = true;
             }
           }
         });
-        
+
         this.modelGroup!.add(model);
         useViewerStore.getState().setLoading(false);
       }, undefined, (error) => {
-         console.error('Model Error:', error);
-         useViewerStore.getState().setLoading(true, "Model Load Error");
+        console.error('Model Error:', error);
+        useViewerStore.getState().setLoading(true, "Model Load Error");
       });
     });
   }
@@ -389,20 +384,20 @@ class ThreeViewerEngine {
 
   private applyContinuousRotation() {
     if (!this.activePress.id) return;
-  
+
     const id = this.activePress.id;
     const config = this.JOINT_CONFIG.find(j => j.id === id);
     const obj = this.loadedJoints[id];
     if (!obj || !config) return;
 
-    let currentDeg = useViewerStore.getState().logicalTargets[id] ?? THREE.MathUtils.radToDeg(obj.rotation[config.axis as 'x'|'y'|'z']);
+    let currentDeg = useViewerStore.getState().logicalTargets[id] ?? THREE.MathUtils.radToDeg(obj.rotation[config.axis as 'x' | 'y' | 'z']);
     let nextDeg = currentDeg + this.activePress.delta;
 
     const limits = this.getDynamicLimits(config);
     if (limits) {
       const [min, max] = limits;
       const constrainedDeg = Math.max(min, Math.min(max, nextDeg));
-      
+
       if (constrainedDeg !== nextDeg) {
         if (!this.activePress.limitHit) {
           triggerHaptic([50, 50, 50]);
@@ -417,7 +412,7 @@ class ThreeViewerEngine {
     }
 
     useViewerStore.getState().setLogicalTarget(id, nextDeg);
-    obj.rotation[config.axis as 'x'|'y'|'z'] = THREE.MathUtils.degToRad(nextDeg);
+    obj.rotation[config.axis as 'x' | 'y' | 'z'] = THREE.MathUtils.degToRad(nextDeg);
 
     if (this.jointAnimations[id]) delete this.jointAnimations[id];
   }
@@ -467,7 +462,7 @@ class ThreeViewerEngine {
         (ring.material as THREE.MeshBasicMaterial).opacity = currentAlpha;
       }
 
-      const axis = config.axis as 'x'|'y'|'z';
+      const axis = config.axis as 'x' | 'y' | 'z';
       if (elapsed >= anim.duration) {
         obj.rotation[axis] = anim.endRad;
         if (anim.showRing && this.jointRings[config.id] && !this.configUrlParams?.visuals.debug) {
@@ -500,7 +495,7 @@ class ThreeViewerEngine {
       useViewerStore.getState().setLogicalTarget(config.id, targetDeg);
       this.jointAnimations[config.id] = {
         startTime: now,
-        startRad: obj.rotation[config.axis as 'x'|'y'|'z'],
+        startRad: obj.rotation[config.axis as 'x' | 'y' | 'z'],
         endRad: THREE.MathUtils.degToRad(targetDeg),
         duration: 2000,
         showRing: false
@@ -534,10 +529,10 @@ class ThreeViewerEngine {
     const acc = e.accelerationIncludingGravity; if (!acc) return;
     const curTime = Date.now();
     if ((curTime - this.lastShakeTime) > 1000) {
-      if ((Math.abs(this.lastX - acc.x!) + Math.abs(this.lastY - acc.y!) + Math.abs(this.lastZ - acc.z!)) > 20) { 
-        this.resetAllJoints(); 
+      if ((Math.abs(this.lastX - acc.x!) + Math.abs(this.lastY - acc.y!) + Math.abs(this.lastZ - acc.z!)) > 20) {
+        this.resetAllJoints();
         triggerHaptic([100, 50, 100]);
-        this.lastShakeTime = curTime; 
+        this.lastShakeTime = curTime;
       }
       this.lastX = acc.x!; this.lastY = acc.y!; this.lastZ = acc.z!;
     }
@@ -559,7 +554,7 @@ class ThreeViewerEngine {
 
   public startAnimationLoop() {
     if (this.animationId !== null) return;
-    
+
     // Bind Device Events here
     if (typeof window !== 'undefined') {
       window.addEventListener('deviceorientation', this.handleOrientationBound);
@@ -580,7 +575,7 @@ class ThreeViewerEngine {
       const state = useViewerStore.getState();
       const currentZ = state.currentZoomPercent;
       const targetZ = state.targetZoomPercent;
-      
+
       const nextCurrentZ = currentZ + (targetZ - currentZ) * 0.1;
       useViewerStore.getState().setCurrentZoom(nextCurrentZ);
 
@@ -590,7 +585,7 @@ class ThreeViewerEngine {
 
       this.modelGroup.quaternion.slerp(this.identity, 0.03);
 
-      if (this.composer) this.composer.render(); 
+      if (this.composer) this.composer.render();
       else this.renderer.render(this.scene, this.camera);
     };
     animate();
