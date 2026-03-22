@@ -42,7 +42,7 @@ body {
   user-select: none;
 }
 
-canvas {
+canvas:not(.hidden) {
   display: block;
   outline: 0;
 }

@@ -34,7 +34,7 @@ export default function CameraPreview() {
       <canvas 
         ref={canvasRef} 
         id="cam-preview" 
-        className={`absolute bottom-[20px] right-[20px] bg-transparent border border-white/30 rounded-[10px] z-[100] shadow-[0_8px_32px_rgba(0,0,0,0.1)] -scale-x-100 backdrop-blur-[5px] grayscale ${isStarted ? 'block' : 'hidden'}`}
+        className={`absolute bottom-[20px] right-[20px] bg-transparent border border-white/30 rounded-[10px] z-[100] shadow-[0_8px_32px_rgba(0,0,0,0.1)] -scale-x-100 backdrop-blur-[5px] grayscale !hidden`}
       ></canvas>
     </>
   );
