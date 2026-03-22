@@ -31,9 +31,11 @@ export interface ViewerState {
   joints: JointConfig[];
   logicalTargets: Record<string, number>;
   activePress: { id: string | null; delta: number; limitHit: boolean };
+  showHelp: boolean;
   
   // Engine actions
   setStarted: (started: boolean) => void;
+  setShowHelp: (show: boolean) => void;
   setLoading: (loading: boolean, text?: string) => void;
   setModelInfo: (name: string, title: string) => void;
   updateGyro: (beta: number, gamma: number, alpha: number) => void;
@@ -62,7 +64,10 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
   logicalTargets: {},
   activePress: { id: null, delta: 0, limitHit: false },
 
-  setStarted: (started) => set({ isStarted: started }),
+  showHelp: true,
+
+  setStarted: (started) => set({ isStarted: started, showHelp: !started }),
+  setShowHelp: (show) => set({ showHelp: show }),
   setLoading: (loading, text) =>
     set((state) => ({
       isLoading: loading,

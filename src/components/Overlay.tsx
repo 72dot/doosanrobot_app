@@ -6,11 +6,18 @@ import { startMediaPipe } from '@/lib/mediapipe-utils';
 
 export default function Overlay() {
   const isStarted = useViewerStore(state => state.isStarted);
+  const showHelp = useViewerStore(state => state.showHelp);
   const [init, setInit] = useState(false);
 
-  if (isStarted) return null;
+  if (!showHelp) return null;
 
   const handleStart = async () => {
+    // If already started, just close help
+    if (isStarted) {
+      useViewerStore.getState().setShowHelp(false);
+      return;
+    }
+
     if (init) return;
     setInit(true);
     
@@ -46,7 +53,7 @@ export default function Overlay() {
         onClick={handleStart}
         className="px-[30px] py-[15px] text-base bg-[var(--color1)] border border-[var(--color5)] rounded-[30px] cursor-pointer font-bold text-white shadow-[0_1px_8px_var(--color2)]"
       >
-        {init ? 'Processing...' : 'START'}
+        {isStarted ? 'CLOSE' : (init ? 'Processing...' : 'START')}
       </button>
     </div>
   );

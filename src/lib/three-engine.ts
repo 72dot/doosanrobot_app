@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -16,7 +16,7 @@ class ThreeViewerEngine {
   private camera: THREE.PerspectiveCamera | null = null;
   private renderer: THREE.WebGLRenderer | null = null;
   private composer: EffectComposer | null = null;
-  private clock: THREE.Clock | null = null;
+  private clock: THREE.Timer | null = null;
   private modelGroup: THREE.Group | null = null;
   private mixer: THREE.AnimationMixer | null = null;
 
@@ -51,7 +51,8 @@ class ThreeViewerEngine {
   public init(canvas: HTMLCanvasElement, modelParam: string | null) {
     if (this.renderer) return; // Prevent double init
     this.canvas = canvas;
-    this.clock = new THREE.Clock();
+    // Three.js 170+ uses THREE.Timer built-in core for time management
+    this.clock = new THREE.Timer();
 
     let targetFile = 'empty.gltf';
     let targetTitle = 'EMPTY';
@@ -91,7 +92,7 @@ class ThreeViewerEngine {
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     const renderScene = new RenderPass(this.scene, this.camera);
     const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.4, 0.85);
@@ -275,7 +276,7 @@ class ThreeViewerEngine {
 
   private loadEnvironmentAndModel() {
     if(!this.configUrlParams || !this.scene) return;
-    new RGBELoader().setPath(this.configUrlParams.envPath).load(this.configUrlParams.envFile, env => {
+    new HDRLoader().setPath(this.configUrlParams.envPath).load(this.configUrlParams.envFile, env => {
       env.mapping = THREE.EquirectangularReflectionMapping;
       this.scene!.environment = env;
       new GLTFLoader().setPath(this.configUrlParams!.modelPath).load(this.configUrlParams!.modelFile, gltf => {
@@ -568,6 +569,7 @@ class ThreeViewerEngine {
     const animate = () => {
       this.animationId = requestAnimationFrame(animate);
       if (!this.clock || !this.renderer || !this.scene || !this.camera || !this.modelGroup) return;
+      this.clock.update();
       const delta = this.clock.getDelta();
       if (this.mixer) this.mixer.update(delta);
 

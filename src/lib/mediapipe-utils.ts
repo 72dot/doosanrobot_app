@@ -10,6 +10,19 @@ declare global {
 let faceMesh: any = null;
 let cameraUtils: any = null;
 
+// Hide internal spammy MediaPipe and WebGL logs to keep console clean
+const originalInfo = console.info;
+const originalWarn = console.warn;
+
+console.info = (...args) => {
+  if (typeof args[0] === 'string' && (args[0].includes('XNNPACK') || args[0].includes('face_mesh') || args[0].includes('WebGL context'))) return;
+  originalInfo(...args);
+};
+console.warn = (...args) => {
+  if (typeof args[0] === 'string' && (args[0].includes('OpenGL error checking') || args[0].includes('face_mesh_solution'))) return;
+  originalWarn(...args);
+};
+
 export async function initMediaPipe(
   videoElement: HTMLVideoElement,
   previewCanvas: HTMLCanvasElement

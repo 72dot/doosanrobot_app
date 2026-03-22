@@ -50,10 +50,9 @@ function ViewerContent() {
       
       <div 
         id="help" 
-        className="absolute top-0 right-[20px] text-2xl text-[var(--color1)] h-[60px] content-center cursor-pointer"
+        className="absolute top-0 right-[20px] text-[2em] text-[var(--color1)] h-[60px] content-center cursor-pointer"
         onClick={() => {
-          // Reset start state to bring up the guide overlay again
-          useViewerStore.getState().setStarted(false);
+          useViewerStore.getState().setShowHelp(true);
         }}
       >
         <span className="material-symbols-outlined" style={{ fontVariationSettings: "'FILL' 1" }}>help</span>

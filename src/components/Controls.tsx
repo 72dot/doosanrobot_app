@@ -27,7 +27,7 @@ export default function Controls() {
   if (joints.length === 0 || !isStarted) return null;
 
   return (
-    <div id="controls-container" className="absolute top-1/2 left-[20px] -translate-y-1/2 z-[101] flex flex-col-reverse gap-[15px] max-h-[50vh] pr-[10px] pointer-events-auto overflow-y-auto controls-container">
+    <div id="controls-container" className="absolute top-1/2 left-[20px] -translate-y-1/2 z-[101] flex flex-col-reverse gap-[15px] max-h-[50vh] pr-[10px] pointer-events-auto controls-container">
       {joints.map((joint) => {
         const currentVal = logicalTargets[joint.id] ?? 0;
         const limits = threeEngine.getDynamicLimits(joint);
