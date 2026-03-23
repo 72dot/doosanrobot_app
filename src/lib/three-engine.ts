@@ -16,6 +16,7 @@ class ThreeViewerEngine {
   private camera: THREE.PerspectiveCamera | null = null;
   private renderer: THREE.WebGLRenderer | null = null;
   private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
   private clock: THREE.Timer | null = null;
   private modelGroup: THREE.Group | null = null;
   private mixer: THREE.AnimationMixer | null = null;
@@ -95,24 +96,29 @@ class ThreeViewerEngine {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     const renderScene = new RenderPass(this.scene, this.camera);
-    const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.5, 0.4, 0.85);
-    bloomPass.threshold = 3.0;
-    bloomPass.strength = 0.2;
-    bloomPass.radius = 0.0;
+    const bloomParams = { strength: 0.01, radius: 0.0, threshold: 5.59 };
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), bloomParams.strength, bloomParams.radius, bloomParams.threshold);
     const outputPass = new OutputPass();
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(renderScene);
-    this.composer.addPass(bloomPass);
+    this.composer.addPass(this.bloomPass);
     this.composer.addPass(outputPass);
 
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.0); this.scene.add(ambientLight);
-    const frontLight = new THREE.DirectionalLight(0xffffff, 0.03); frontLight.position.set(5, 10, 7.5); frontLight.castShadow = true; this.scene.add(frontLight);
-    frontLight.shadow.bias = -0.001; // 표면 사선 방지
-    const leftLight = new THREE.DirectionalLight(0xffffff, 0.01); leftLight.position.set(-5, 0, 5); leftLight.castShadow = true; this.scene.add(leftLight);
-    leftLight.shadow.bias = -0.001; // 표면 사선 방지
-    const topLight = new THREE.DirectionalLight(0xffffff, 0.02); topLight.position.set(0, 5, -10); topLight.castShadow = true; this.scene.add(topLight);
-    topLight.shadow.bias = -0.001; // 표면 사선 방지
+    // 조명 설정
+    const lights = [
+      { type: 'Ambient', color: 0xffffff, intensity: 0.0 },
+      { type: 'Directional', color: 0xffffff, intensity: 0.03, pos: [5, 10, 7.5], shadow: true },
+      { type: 'Directional', color: 0xffffff, intensity: 0.01, pos: [-5, 0, 5], shadow: true },
+      { type: 'Directional', color: 0xffffff, intensity: 0.02, pos: [0, 5, -10], shadow: true }
+    ];
+
+    lights.forEach(l => {
+      const light = l.type === 'Ambient' ? new THREE.AmbientLight(l.color, l.intensity) : new THREE.DirectionalLight(l.color, l.intensity);
+      if (l.pos) light.position.set(l.pos[0], l.pos[1], l.pos[2]);
+      if (l.shadow && light instanceof THREE.DirectionalLight) { light.castShadow = true; light.shadow.bias = -0.001; }
+      if (this.scene) this.scene.add(light);
+    });
 
     this.modelGroup = new THREE.Group();
     this.scene.add(this.modelGroup);

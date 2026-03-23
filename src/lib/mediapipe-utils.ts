@@ -13,14 +13,23 @@ let cameraUtils: any = null;
 // Hide internal spammy MediaPipe and WebGL logs to keep console clean
 const originalInfo = console.info;
 const originalWarn = console.warn;
+const originalError = console.error;
 
 console.info = (...args) => {
-  if (typeof args[0] === 'string' && (args[0].includes('XNNPACK') || args[0].includes('face_mesh') || args[0].includes('WebGL context'))) return;
+  const msg = typeof args[0] === 'string' ? args[0] : '';
+  if (msg.includes('XNNPACK') || msg.includes('face_mesh') || msg.includes('WebGL context') || msg.includes('gl_context')) return;
   originalInfo(...args);
 };
 console.warn = (...args) => {
-  if (typeof args[0] === 'string' && (args[0].includes('OpenGL error checking') || args[0].includes('face_mesh_solution'))) return;
+  const msg = typeof args[0] === 'string' ? args[0] : '';
+  if (msg.includes('OpenGL error checking') || msg.includes('face_mesh_solution') || msg.includes('gl_context')) return;
   originalWarn(...args);
+};
+console.error = (...args) => {
+  const msg = typeof args[0] === 'string' ? args[0] : '';
+  // Ignore chrome extension message channel errors
+  if (msg.includes('message channel closed before a response was received')) return;
+  originalError(...args);
 };
 
 export async function initMediaPipe(
