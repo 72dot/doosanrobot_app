@@ -280,9 +280,14 @@ class ThreeViewerEngine {
     new HDRLoader().setPath(this.configUrlParams.envPath).load(this.configUrlParams.envFile, env => {
       env.mapping = THREE.EquirectangularReflectionMapping;
       this.scene!.environment = env;
-      new GLTFLoader().setPath(this.configUrlParams!.modelPath).load(this.configUrlParams!.modelFile, gltf => {
-        const model = gltf.scene;
-        if (gltf.animations && gltf.animations.length > 0) {
+      const attemptLoad = (fileToLoad: string, isFallback: boolean) => {
+        new GLTFLoader().setPath(this.configUrlParams!.modelPath).load(fileToLoad, gltf => {
+          if (isFallback) {
+            useViewerStore.getState().setModelInfo('empty.gltf', 'EMPTY');
+            this.configUrlParams!.targetTitle = 'EMPTY';
+          }
+          const model = gltf.scene;
+          if (gltf.animations && gltf.animations.length > 0) {
           this.mixer = new THREE.AnimationMixer(model);
           gltf.animations.forEach((clip) => this.mixer!.clipAction(clip).play());
         }
@@ -348,9 +353,16 @@ class ThreeViewerEngine {
         this.modelGroup!.add(model);
         useViewerStore.getState().setLoading(false);
       }, undefined, (error) => {
-        console.error('Model Error:', error);
-        useViewerStore.getState().setLoading(true, "Model Load Error");
+        if (!isFallback) {
+          console.warn('Target model not found, falling back to EMPTY model...', error);
+          attemptLoad('empty.gltf', true);
+        } else {
+          console.error('Model Error:', error);
+          useViewerStore.getState().setLoading(true, "Model Load Error");
+        }
       });
+      };
+      attemptLoad(this.configUrlParams!.modelFile, false);
     });
   }
 
