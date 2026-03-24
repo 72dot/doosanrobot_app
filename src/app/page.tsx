@@ -24,7 +24,7 @@ export default function Page() {
           font-variation-settings: 'wght' 300, 'GRAD' 200;
         }
       `}} />
-      <ClientViewer />
+      <ClientViewer modelName={null} />
     </main>
   );
 }

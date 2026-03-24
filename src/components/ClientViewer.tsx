@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
 import { threeEngine } from '@/lib/three-engine';
 import { useViewerStore } from '@/store/useViewerStore';
 
@@ -11,23 +10,21 @@ import StatusPanel from './StatusPanel';
 import Controls from './Controls';
 import CameraPreview from './CameraPreview';
 
-function ViewerContent() {
+function ViewerContent({ modelName }: { modelName?: string | null }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const searchParams = useSearchParams();
   const isLoading = useViewerStore(state => state.isLoading);
   const loadingText = useViewerStore(state => state.loadingText);
 
   useEffect(() => {
     if (canvasRef.current) {
-      const modelParam = searchParams.get('m');
-      threeEngine.init(canvasRef.current, modelParam);
+      threeEngine.init(canvasRef.current, modelName || null);
       threeEngine.startAnimationLoop();
     }
 
     return () => {
       threeEngine.stopAnimationLoop();
     };
-  }, [searchParams]);
+  }, [modelName]);
 
   return (
     <>
@@ -64,10 +61,10 @@ function ViewerContent() {
   );
 }
 
-export default function ClientViewer() {
+export default function ClientViewer({ modelName }: { modelName?: string | null }) {
   return (
     <Suspense fallback={<div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-[var(--color1)] font-bold">Loading...</div>}>
-      <ViewerContent />
+      <ViewerContent modelName={modelName} />
     </Suspense>
   );
 }
