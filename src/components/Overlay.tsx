@@ -9,8 +9,6 @@ export default function Overlay() {
   const showHelp = useViewerStore(state => state.showHelp);
   const [init, setInit] = useState(false);
 
-  if (!showHelp) return null;
-
   const handleStart = async () => {
     // If already started, just close help
     if (isStarted) {
@@ -35,7 +33,10 @@ export default function Overlay() {
   };
 
   return (
-    <div id="overlay" className="absolute top-0 left-0 w-full h-full bg-white/80 flex justify-center items-center flex-col z-[999] backdrop-blur-[5px]">
+    <div 
+      id="overlay" 
+      className={`absolute top-0 left-0 w-full h-full bg-white/80 flex justify-center items-center flex-col z-[999] backdrop-blur-[5px] transition-opacity duration-500 ease-in-out ${showHelp ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+    >
       <div className="info mb-[30px] text-center px-[20px] leading-relaxed">
         <h2 className="text-[var(--color1)] text-2xl m-0 font-bold">How to Use</h2>
         <img src="/img/hdrobotics_guide.svg" className="mx-auto my-[20px]" alt="Guide" />

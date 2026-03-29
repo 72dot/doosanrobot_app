@@ -126,9 +126,26 @@ class ThreeViewerEngine {
     window.addEventListener('resize', this.handleResizeBound);
 
     // Initial Loading Procedure
-    this.loadJointConfig().then(() => {
-      this.loadEnvironmentAndModel();
-    });
+    const runSequence = async () => {
+      useViewerStore.getState().clearLoadingLog();
+      useViewerStore.getState().setLoadingPercent(0);
+      useViewerStore.getState().setIsLoadingVisible(true);
+      
+      await this.runLoadingStep("Joint Configurations", 30, async () => {
+        await this.loadJointConfig();
+      });
+      await this.runLoadingStep("3D Assets", 100, async (cb) => {
+        await this.loadEnvironmentAndModel(cb);
+      });
+
+      await new Promise(r => setTimeout(r, 200));
+      useViewerStore.getState().setErasing(true);
+      await new Promise(r => setTimeout(r, 400));
+      useViewerStore.getState().setIsLoadingVisible(false);
+      setTimeout(() => { useViewerStore.getState().setErasing(false); }, 500);
+      useViewerStore.getState().setLoading(false);
+    };
+    runSequence();
 
     // Subscribe to Zustand state changes instead of animating inside a closed loop directly
     useViewerStore.subscribe((state) => {
@@ -137,6 +154,55 @@ class ThreeViewerEngine {
 
     // Optional workaround for iOS Safari passive listener errors
     document.addEventListener('touchmove', this.touchPreventDefault, { passive: false });
+  }
+
+  private async runLoadingStep(label: string, targetGlobalPercent: number, taskPromise: (cb: (p: number) => void) => Promise<void>, customSuccessText?: () => string) {
+    const store = useViewerStore.getState();
+    store.addLoadingLog(label);
+    await new Promise(r => setTimeout(r, 200));
+
+    const startPercent = store.loadingPercent;
+    const range = targetGlobalPercent - startPercent;
+    let localIdealPercent = 0;
+    let realLoadingFinished = false;
+
+    const task = taskPromise((localPct) => { localIdealPercent = localPct; })
+      .then(() => { localIdealPercent = 100; realLoadingFinished = true; })
+      .catch((e) => { console.error(e); realLoadingFinished = true; });
+
+    let currentVisual = startPercent;
+    
+    await new Promise<void>((resolve) => {
+      const loop = () => {
+        const tempTarget = startPercent + (localIdealPercent / 100) * range;
+        const diff = tempTarget - currentVisual;
+        
+        currentVisual += diff * 0.08; 
+        if (currentVisual > tempTarget) currentVisual = tempTarget;
+
+        if (realLoadingFinished) {
+           const finalDiff = targetGlobalPercent - currentVisual;
+           currentVisual += finalDiff * 0.1;
+           
+           if (targetGlobalPercent - currentVisual < 0.5) {
+               currentVisual = targetGlobalPercent;
+               store.setLoadingPercent(currentVisual);
+               resolve();
+               return;
+           }
+        }
+
+        store.setLoadingPercent(currentVisual);
+        requestAnimationFrame(loop);
+      };
+      requestAnimationFrame(loop);
+    });
+
+    await task;
+
+    const msg = customSuccessText ? customSuccessText() : undefined;
+    store.updateLoadingLog(label, true, msg);
+    await new Promise(r => setTimeout(r, 300));
   }
 
   private touchPreventDefault = (e: TouchEvent) => {
@@ -275,12 +341,14 @@ class ThreeViewerEngine {
     this.jointRings[jointId] = ring;
   }
 
-  private loadEnvironmentAndModel() {
-    if (!this.configUrlParams || !this.scene) return;
-    new HDRLoader().setPath(this.configUrlParams.envPath).load(this.configUrlParams.envFile, env => {
-      env.mapping = THREE.EquirectangularReflectionMapping;
-      this.scene!.environment = env;
-      const attemptLoad = (fileToLoad: string, isFallback: boolean) => {
+  private loadEnvironmentAndModel(cb?: (p: number) => void): Promise<void> {
+    return new Promise((resolveMain, rejectMain) => {
+      if (!this.configUrlParams || !this.scene) return resolveMain();
+      new HDRLoader().setPath(this.configUrlParams.envPath).load(this.configUrlParams.envFile, env => {
+        env.mapping = THREE.EquirectangularReflectionMapping;
+        this.scene!.environment = env;
+        if (cb) cb(20);
+        const attemptLoad = (fileToLoad: string, isFallback: boolean) => {
         new GLTFLoader().setPath(this.configUrlParams!.modelPath).load(fileToLoad, gltf => {
           if (isFallback) {
             useViewerStore.getState().setModelInfo('empty.gltf', 'EMPTY');
@@ -351,18 +419,26 @@ class ThreeViewerEngine {
         });
 
         this.modelGroup!.add(model);
-        useViewerStore.getState().setLoading(false);
-      }, undefined, (error) => {
+        if (cb) cb(100);
+        resolveMain();
+      }, (xhr) => {
+        if (cb) {
+          const modelP = xhr.total > 0 ? (xhr.loaded / xhr.total) * 100 : 50;
+          cb(20 + modelP * 0.8);
+        }
+      }, (error) => {
         if (!isFallback) {
           console.warn('Target model not found, falling back to EMPTY model...', error);
           attemptLoad('empty.gltf', true);
         } else {
           console.error('Model Error:', error);
           useViewerStore.getState().setLoading(true, "Model Load Error");
+          rejectMain(error);
         }
       });
       };
       attemptLoad(this.configUrlParams!.modelFile, false);
+    });
     });
   }
 

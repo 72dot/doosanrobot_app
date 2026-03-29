@@ -53,3 +53,45 @@ canvas:not(.hidden) {
   width: 0;
   background: transparent;
 }
+
+/* Preloader Animations */
+.ticker-window {
+  height: 1em;
+  width: 0.6em;
+  overflow: hidden;
+  position: relative;
+  text-align: right;
+  transition: opacity 0.2s;
+  mask-image: linear-gradient(to bottom, transparent 0%, black 10%, black 90%, transparent 100%);
+}
+
+.ticker-strip {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  transition: transform 0.25s cubic-bezier(0.87, 0, 0.13, 1);
+}
+
+.ticker-strip li {
+  height: 1em;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding-top: 0.12em;
+}
+
+.glow-triple {
+  filter: drop-shadow(0 0 5px var(--color5)) drop-shadow(0 0 5px var(--color5)) drop-shadow(0 0 5px var(--color5)) !important;
+}
+
+.loader-circle {
+  fill: none;
+  stroke: var(--color2);
+  stroke-width: 10px;
+  stroke-opacity: 0.3;
+  stroke-linecap: butt;
+}

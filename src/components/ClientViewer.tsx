@@ -9,6 +9,7 @@ import Header from './Header';
 import StatusPanel from './StatusPanel';
 import Controls from './Controls';
 import CameraPreview from './CameraPreview';
+import Preloader from './Preloader';
 
 function ViewerContent({ modelName }: { modelName?: string | null }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -30,11 +31,7 @@ function ViewerContent({ modelName }: { modelName?: string | null }) {
     <>
       <canvas ref={canvasRef} className="block outline-none" />
 
-      {isLoading && (
-        <div id="loading-text" className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-[var(--color1)] font-bold z-50">
-          {loadingText}
-        </div>
-      )}
+      <Preloader />
 
       <Overlay />
       <Header />
