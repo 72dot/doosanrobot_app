@@ -92,6 +92,6 @@ canvas:not(.hidden) {
   fill: none;
   stroke: var(--color2);
   stroke-width: 10px;
-  stroke-opacity: 0.3;
+  stroke-opacity: 0.5;
   stroke-linecap: butt;
 }

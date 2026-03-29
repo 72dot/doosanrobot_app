@@ -130,8 +130,8 @@ class ThreeViewerEngine {
       useViewerStore.getState().clearLoadingLog();
       useViewerStore.getState().setLoadingPercent(0);
       useViewerStore.getState().setIsLoadingVisible(true);
-      
-      await this.runLoadingStep("Joint Configurations", 30, async () => {
+
+      await this.runLoadingStep("Joint Config", 30, async () => {
         await this.loadJointConfig();
       });
       await this.runLoadingStep("3D Assets", 100, async (cb) => {
@@ -171,25 +171,25 @@ class ThreeViewerEngine {
       .catch((e) => { console.error(e); realLoadingFinished = true; });
 
     let currentVisual = startPercent;
-    
+
     await new Promise<void>((resolve) => {
       const loop = () => {
         const tempTarget = startPercent + (localIdealPercent / 100) * range;
         const diff = tempTarget - currentVisual;
-        
-        currentVisual += diff * 0.08; 
+
+        currentVisual += diff * 0.08;
         if (currentVisual > tempTarget) currentVisual = tempTarget;
 
         if (realLoadingFinished) {
-           const finalDiff = targetGlobalPercent - currentVisual;
-           currentVisual += finalDiff * 0.1;
-           
-           if (targetGlobalPercent - currentVisual < 0.5) {
-               currentVisual = targetGlobalPercent;
-               store.setLoadingPercent(currentVisual);
-               resolve();
-               return;
-           }
+          const finalDiff = targetGlobalPercent - currentVisual;
+          currentVisual += finalDiff * 0.1;
+
+          if (targetGlobalPercent - currentVisual < 0.5) {
+            currentVisual = targetGlobalPercent;
+            store.setLoadingPercent(currentVisual);
+            resolve();
+            return;
+          }
         }
 
         store.setLoadingPercent(currentVisual);
@@ -349,96 +349,96 @@ class ThreeViewerEngine {
         this.scene!.environment = env;
         if (cb) cb(20);
         const attemptLoad = (fileToLoad: string, isFallback: boolean) => {
-        new GLTFLoader().setPath(this.configUrlParams!.modelPath).load(fileToLoad, gltf => {
-          if (isFallback) {
-            useViewerStore.getState().setModelInfo('empty.gltf', 'EMPTY');
-            this.configUrlParams!.targetTitle = 'EMPTY';
-          }
-          const model = gltf.scene;
-          if (gltf.animations && gltf.animations.length > 0) {
-          this.mixer = new THREE.AnimationMixer(model);
-          gltf.animations.forEach((clip) => this.mixer!.clipAction(clip).play());
-        }
-        const box = new THREE.Box3().setFromObject(model);
-        const center = box.getCenter(new THREE.Vector3());
-        const size = box.getSize(new THREE.Vector3());
-
-        this.baseScale = 0.5 / Math.max(size.x, size.y, size.z);
-        model.scale.setScalar(this.baseScale);
-
-        const targetY = (box.min.y + size.y * 0.5) * this.baseScale;
-        model.position.set(-center.x * this.baseScale, -targetY, -center.z * this.baseScale);
-
-        model.updateMatrixWorld(true);
-        const visuals = this.configUrlParams!.visuals || {};
-
-        if (visuals.base_plate && visuals.base_plate.target) {
-          const baseJoint = model.getObjectByName(visuals.base_plate.target);
-          if (baseJoint) {
-            const basePos = new THREE.Vector3();
-            baseJoint.getWorldPosition(basePos);
-            model.position.x -= basePos.x;
-            model.position.z -= basePos.z;
-          }
-        }
-
-        if (visuals.base_plate && visuals.base_plate.enabled) {
-          let targetObj: THREE.Object3D = model;
-          const pConf = visuals.base_plate;
-          if (pConf.target) {
-            const found = model.getObjectByName(pConf.target);
-            if (found) targetObj = found;
-          }
-          this.createBaseGradient(targetObj, pConf);
-        }
-
-        this.JOINT_CONFIG.forEach(config => {
-          const foundObj = model.getObjectByName(config.id);
-          if (foundObj) {
-            foundObj.rotation.order = 'ZYX';
-            this.loadedJoints[config.id] = foundObj;
-            useViewerStore.getState().setLogicalTarget(config.id, THREE.MathUtils.radToDeg(foundObj.rotation[config.axis as 'x' | 'y' | 'z']));
-            this.createJointRing(foundObj, config.id, visuals.joint_rings);
-          }
-        });
-
-        model.traverse(m => {
-          if ((m as THREE.Mesh).isMesh) {
-            const mesh = m as THREE.Mesh;
-            const mat = mesh.material as any;
-            if (mesh.geometry.type === 'TorusGeometry' || mat.type === 'ShaderMaterial' || mat.wireframe) {
-              mesh.castShadow = false; mesh.receiveShadow = false;
-            } else {
-              mesh.castShadow = true; mesh.receiveShadow = true;
-              //mat.envMapIntensity = 1.5;
-              mat.metalness = 0.2;
-              mat.roughness = 0.6;
-              mat.needsUpdate = true;
+          new GLTFLoader().setPath(this.configUrlParams!.modelPath).load(fileToLoad, gltf => {
+            if (isFallback) {
+              useViewerStore.getState().setModelInfo('empty.gltf', 'EMPTY');
+              this.configUrlParams!.targetTitle = 'EMPTY';
             }
-          }
-        });
+            const model = gltf.scene;
+            if (gltf.animations && gltf.animations.length > 0) {
+              this.mixer = new THREE.AnimationMixer(model);
+              gltf.animations.forEach((clip) => this.mixer!.clipAction(clip).play());
+            }
+            const box = new THREE.Box3().setFromObject(model);
+            const center = box.getCenter(new THREE.Vector3());
+            const size = box.getSize(new THREE.Vector3());
 
-        this.modelGroup!.add(model);
-        if (cb) cb(100);
-        resolveMain();
-      }, (xhr) => {
-        if (cb) {
-          const modelP = xhr.total > 0 ? (xhr.loaded / xhr.total) * 100 : 50;
-          cb(20 + modelP * 0.8);
-        }
-      }, (error) => {
-        if (!isFallback) {
-          console.warn('Target model not found, falling back to EMPTY model...', error);
-          attemptLoad('empty.gltf', true);
-        } else {
-          console.error('Model Error:', error);
-          useViewerStore.getState().setLoading(true, "Model Load Error");
-          rejectMain(error);
-        }
+            this.baseScale = 0.5 / Math.max(size.x, size.y, size.z);
+            model.scale.setScalar(this.baseScale);
+
+            const targetY = (box.min.y + size.y * 0.5) * this.baseScale;
+            model.position.set(-center.x * this.baseScale, -targetY, -center.z * this.baseScale);
+
+            model.updateMatrixWorld(true);
+            const visuals = this.configUrlParams!.visuals || {};
+
+            if (visuals.base_plate && visuals.base_plate.target) {
+              const baseJoint = model.getObjectByName(visuals.base_plate.target);
+              if (baseJoint) {
+                const basePos = new THREE.Vector3();
+                baseJoint.getWorldPosition(basePos);
+                model.position.x -= basePos.x;
+                model.position.z -= basePos.z;
+              }
+            }
+
+            if (visuals.base_plate && visuals.base_plate.enabled) {
+              let targetObj: THREE.Object3D = model;
+              const pConf = visuals.base_plate;
+              if (pConf.target) {
+                const found = model.getObjectByName(pConf.target);
+                if (found) targetObj = found;
+              }
+              this.createBaseGradient(targetObj, pConf);
+            }
+
+            this.JOINT_CONFIG.forEach(config => {
+              const foundObj = model.getObjectByName(config.id);
+              if (foundObj) {
+                foundObj.rotation.order = 'ZYX';
+                this.loadedJoints[config.id] = foundObj;
+                useViewerStore.getState().setLogicalTarget(config.id, THREE.MathUtils.radToDeg(foundObj.rotation[config.axis as 'x' | 'y' | 'z']));
+                this.createJointRing(foundObj, config.id, visuals.joint_rings);
+              }
+            });
+
+            model.traverse(m => {
+              if ((m as THREE.Mesh).isMesh) {
+                const mesh = m as THREE.Mesh;
+                const mat = mesh.material as any;
+                if (mesh.geometry.type === 'TorusGeometry' || mat.type === 'ShaderMaterial' || mat.wireframe) {
+                  mesh.castShadow = false; mesh.receiveShadow = false;
+                } else {
+                  mesh.castShadow = true; mesh.receiveShadow = true;
+                  //mat.envMapIntensity = 1.5;
+                  mat.metalness = 0.2;
+                  mat.roughness = 0.6;
+                  mat.needsUpdate = true;
+                }
+              }
+            });
+
+            this.modelGroup!.add(model);
+            if (cb) cb(100);
+            resolveMain();
+          }, (xhr) => {
+            if (cb) {
+              const modelP = xhr.total > 0 ? (xhr.loaded / xhr.total) * 100 : 50;
+              cb(20 + modelP * 0.8);
+            }
+          }, (error) => {
+            if (!isFallback) {
+              console.warn('Target model not found, falling back to EMPTY model...', error);
+              attemptLoad('empty.gltf', true);
+            } else {
+              console.error('Model Error:', error);
+              useViewerStore.getState().setLoading(true, "Model Load Error");
+              rejectMain(error);
+            }
+          });
+        };
+        attemptLoad(this.configUrlParams!.modelFile, false);
       });
-      };
-      attemptLoad(this.configUrlParams!.modelFile, false);
-    });
     });
   }
 
