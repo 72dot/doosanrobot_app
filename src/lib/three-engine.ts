@@ -127,6 +127,7 @@ class ThreeViewerEngine {
 
     // Initial Loading Procedure
     const runSequence = async () => {
+      useViewerStore.getState().setErasing(false);
       useViewerStore.getState().clearLoadingLog();
       useViewerStore.getState().setLoadingPercent(0);
       useViewerStore.getState().setIsLoadingVisible(true);
@@ -138,11 +139,13 @@ class ThreeViewerEngine {
         await this.loadEnvironmentAndModel(cb);
       });
 
-      await new Promise(r => setTimeout(r, 200));
-      useViewerStore.getState().setErasing(true);
-      await new Promise(r => setTimeout(r, 400));
+      // 로딩 완료 후 잠시 대기
+      await new Promise(r => setTimeout(r, 600));
+      
+      // 프리로더 페이드아웃 시작
       useViewerStore.getState().setIsLoadingVisible(false);
-      setTimeout(() => { useViewerStore.getState().setErasing(false); }, 500);
+      
+      // Zustand의 메인 로딩 상태 해제
       useViewerStore.getState().setLoading(false);
     };
     runSequence();

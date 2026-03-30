@@ -51,21 +51,10 @@ export default function Preloader() {
       const circumference = 2 * Math.PI * radius;
       ringRef.current.style.strokeDasharray = `${circumference}`;
       
-      if (isErasing) {
-         ringRef.current.style.strokeDashoffset = `-${circumference}`;
-      } else {
-         const offset = circumference - (loadingPercent / 100) * circumference;
-         if (loadingPercent === 0) {
-           ringRef.current.style.transition = 'none';
-           ringRef.current.style.strokeDashoffset = `${offset}`;
-           void ringRef.current.getBoundingClientRect(); // Force reflow
-           ringRef.current.style.transition = '';
-         } else {
-           ringRef.current.style.strokeDashoffset = `${offset}`;
-         }
-      }
+      const offset = circumference - (loadingPercent / 100) * circumference;
+      ringRef.current.style.strokeDashoffset = `${offset}`;
     }
-  }, [loadingPercent, isErasing]);
+  }, [loadingPercent]);
 
   const p = Math.floor(Math.min(100, Math.max(0, loadingPercent)));
   const h = Math.floor(p / 100);
