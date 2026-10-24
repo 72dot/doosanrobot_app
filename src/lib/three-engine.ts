@@ -61,7 +61,7 @@ class ThreeViewerEngine {
 
     if (modelParam) {
       targetFile = modelParam + '.gltf';
-      configFile = modelParam + '.yaml';
+      configFile = modelParam + '.json';
       targetTitle = modelParam.toUpperCase();
     }
 
@@ -259,19 +259,35 @@ class ThreeViewerEngine {
 
   private async loadJointConfig() {
     if (!this.configUrlParams?.configFile) return;
-    const fullPath = this.configUrlParams.modelPath + this.configUrlParams.configFile;
     try {
-      const response = await fetch(fullPath);
-      if (!response.ok) throw new Error("Config not found");
-      const yamlText = await response.text();
-      const rawData = jsyaml.load(yamlText) as any;
+      let rawData: any = null;
+      const baseName = this.configUrlParams.configFile.replace(/\.(yaml|json)$/, '');
+
+      // 1. JSON 파일 우선 로드 (WAF/Nginx에서 .yaml 접근 차단에 대응)
+      try {
+        const jsonRes = await fetch(this.configUrlParams.modelPath + baseName + '.json');
+        if (jsonRes.ok) {
+          rawData = await jsonRes.json();
+        }
+      } catch (e) {
+        console.warn("[DEBUG] JSON config load failed, trying YAML fallback:", e);
+      }
+
+      // 2. Fallback: 기존 .yaml 시도
+      if (!rawData) {
+        const fullPath = this.configUrlParams.modelPath + this.configUrlParams.configFile;
+        const response = await fetch(fullPath);
+        if (!response.ok) throw new Error("Config not found");
+        const yamlText = await response.text();
+        rawData = jsyaml.load(yamlText) as any;
+      }
 
       if (rawData && rawData.visuals && rawData.visuals.name) {
         useViewerStore.getState().setModelInfo(this.configUrlParams.modelFile, rawData.visuals.name);
       }
 
       let finalJointConfig: JointConfig[] = [];
-      if (rawData && rawData.variables) finalJointConfig = this.resolveConfigVariables(rawData);
+      if (rawData && (rawData.variables || rawData.visuals)) finalJointConfig = this.resolveConfigVariables(rawData);
       else if (Array.isArray(rawData)) finalJointConfig = rawData;
       else if (rawData && rawData.joints) finalJointConfig = rawData.joints;
 

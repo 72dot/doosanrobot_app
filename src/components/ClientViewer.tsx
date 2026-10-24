@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { threeEngine } from '@/lib/three-engine';
 import { useViewerStore } from '@/store/useViewerStore';
 
@@ -13,19 +14,21 @@ import Preloader from './Preloader';
 
 function ViewerContent({ modelName }: { modelName?: string | null }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const searchParams = useSearchParams();
+  const effectiveModelName = modelName || searchParams.get('m') || null;
   const isLoading = useViewerStore(state => state.isLoading);
   const loadingText = useViewerStore(state => state.loadingText);
 
   useEffect(() => {
     if (canvasRef.current) {
-      threeEngine.init(canvasRef.current, modelName || null);
+      threeEngine.init(canvasRef.current, effectiveModelName);
       threeEngine.startAnimationLoop();
     }
 
     return () => {
       threeEngine.stopAnimationLoop();
     };
-  }, [modelName]);
+  }, [effectiveModelName]);
 
   return (
     <>
