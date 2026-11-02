@@ -55,12 +55,12 @@ class ThreeViewerEngine {
     // Three.js 170+ uses THREE.Timer built-in core for time management
     this.clock = new THREE.Timer();
 
-    let targetFile = 'empty.gltf';
+    let targetFile = 'empty.glb';
     let targetTitle = 'EMPTY';
     let configFile = null;
 
     if (modelParam) {
-      targetFile = modelParam + '.gltf';
+      targetFile = modelParam + '.glb';
       configFile = modelParam + '.json';
       targetTitle = modelParam.toUpperCase();
     }
@@ -370,7 +370,7 @@ class ThreeViewerEngine {
         const attemptLoad = (fileToLoad: string, isFallback: boolean) => {
           new GLTFLoader().setPath(this.configUrlParams!.modelPath).load(fileToLoad, gltf => {
             if (isFallback) {
-              useViewerStore.getState().setModelInfo('empty.gltf', 'EMPTY');
+              useViewerStore.getState().setModelInfo('empty.glb', 'EMPTY');
               this.configUrlParams!.targetTitle = 'EMPTY';
             }
             const model = gltf.scene;
@@ -448,7 +448,7 @@ class ThreeViewerEngine {
           }, (error) => {
             if (!isFallback) {
               console.warn('Target model not found, falling back to EMPTY model...', error);
-              attemptLoad('empty.gltf', true);
+              attemptLoad('empty.glb', true);
             } else {
               console.error('Model Error:', error);
               useViewerStore.getState().setLoading(true, "Model Load Error");
