@@ -5,7 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import jsyaml from 'js-yaml';
+import { getDracoLoader } from './draco-loader';
 import gsap from 'gsap';
 import { useViewerStore, JointConfig } from '@/store/useViewerStore';
 import { triggerHaptic } from './haptic-utils';
@@ -260,27 +260,10 @@ class ThreeViewerEngine {
   private async loadJointConfig() {
     if (!this.configUrlParams?.configFile) return;
     try {
-      let rawData: any = null;
-      const baseName = this.configUrlParams.configFile.replace(/\.(yaml|json)$/, '');
-
-      // 1. JSON 파일 우선 로드 (WAF/Nginx에서 .yaml 접근 차단에 대응)
-      try {
-        const jsonRes = await fetch(this.configUrlParams.modelPath + baseName + '.json');
-        if (jsonRes.ok) {
-          rawData = await jsonRes.json();
-        }
-      } catch (e) {
-        console.warn("[DEBUG] JSON config load failed, trying YAML fallback:", e);
-      }
-
-      // 2. Fallback: 기존 .yaml 시도
-      if (!rawData) {
-        const fullPath = this.configUrlParams.modelPath + this.configUrlParams.configFile;
-        const response = await fetch(fullPath);
-        if (!response.ok) throw new Error("Config not found");
-        const yamlText = await response.text();
-        rawData = jsyaml.load(yamlText) as any;
-      }
+      const fullPath = this.configUrlParams.modelPath + this.configUrlParams.configFile;
+      const response = await fetch(fullPath);
+      if (!response.ok) throw new Error("Config not found");
+      const rawData = await response.json();
 
       if (rawData && rawData.visuals && rawData.visuals.name) {
         useViewerStore.getState().setModelInfo(this.configUrlParams.modelFile, rawData.visuals.name);
@@ -368,7 +351,10 @@ class ThreeViewerEngine {
         this.scene!.environment = env;
         if (cb) cb(20);
         const attemptLoad = (fileToLoad: string, isFallback: boolean) => {
-          new GLTFLoader().setPath(this.configUrlParams!.modelPath).load(fileToLoad, gltf => {
+          new GLTFLoader()
+            .setPath(this.configUrlParams!.modelPath)
+            .setDRACOLoader(getDracoLoader())
+            .load(fileToLoad, gltf => {
             if (isFallback) {
               useViewerStore.getState().setModelInfo('empty.glb', 'EMPTY');
               this.configUrlParams!.targetTitle = 'EMPTY';
