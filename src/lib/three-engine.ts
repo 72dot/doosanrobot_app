@@ -92,11 +92,14 @@ class ThreeViewerEngine {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const renderScene = new RenderPass(this.scene, this.camera);
-    const bloomParams = { strength: 0.01, radius: 0.0, threshold: 5.59 };
+    // 은은하고 선명한 그린 네온 글로우 유지를 위한 Bloom 튜닝
+    const bloomParams = { strength: 0.18, radius: 0.15, threshold: 1.05 };
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), bloomParams.strength, bloomParams.radius, bloomParams.threshold);
     const outputPass = new OutputPass();
 
@@ -105,20 +108,37 @@ class ThreeViewerEngine {
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(outputPass);
 
-    // 조명 설정
-    const lights = [
-      { type: 'Ambient', color: 0xffffff, intensity: 0.0 },
-      { type: 'Directional', color: 0xffffff, intensity: 0.03, pos: [5, 10, 7.5], shadow: true },
-      { type: 'Directional', color: 0xffffff, intensity: 0.01, pos: [-5, 0, 5], shadow: true },
-      { type: 'Directional', color: 0xffffff, intensity: 0.02, pos: [0, 5, -10], shadow: true }
-    ];
+    // 조명 설정 (3점 조명 및 고해상도 타이트 섀도우)
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.15);
+    if (this.scene) this.scene.add(ambientLight);
 
-    lights.forEach(l => {
-      const light = l.type === 'Ambient' ? new THREE.AmbientLight(l.color, l.intensity) : new THREE.DirectionalLight(l.color, l.intensity);
-      if (l.pos) light.position.set(l.pos[0], l.pos[1], l.pos[2]);
-      if (l.shadow && light instanceof THREE.DirectionalLight) { light.castShadow = true; light.shadow.bias = -0.001; }
-      if (this.scene) this.scene.add(light);
-    });
+    // 주광 (Key Light) - 우측 상단에서 강한 대비와 선명한 음영 생성
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.8);
+    keyLight.position.set(6, 8, 6);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.width = 2048;
+    keyLight.shadow.mapSize.height = 2048;
+    keyLight.shadow.bias = -0.00005;
+    keyLight.shadow.normalBias = 0.035;
+    keyLight.shadow.camera.near = 0.5;
+    keyLight.shadow.camera.far = 20;
+    keyLight.shadow.camera.left = -3.5;
+    keyLight.shadow.camera.right = 3.5;
+    keyLight.shadow.camera.top = 4.0;
+    keyLight.shadow.camera.bottom = -1.5;
+    if (this.scene) this.scene.add(keyLight);
+
+    // 보조광 (Fill Light) - 좌측 암부의 디테일을 은은하게 살려주는 쿨톤 필라이트
+    const fillLight = new THREE.DirectionalLight(0xd0e0ff, 0.7);
+    fillLight.position.set(-6, 2, 4);
+    fillLight.castShadow = false;
+    if (this.scene) this.scene.add(fillLight);
+
+    // 역광 (Rim Light) - 로봇팔 후면에서 형태 윤곽선과 메탈릭 림 하이라이트 생성
+    const rimLight = new THREE.DirectionalLight(0xffffff, 2.0);
+    rimLight.position.set(0, 5, -8);
+    rimLight.castShadow = false;
+    if (this.scene) this.scene.add(rimLight);
 
     this.modelGroup = new THREE.Group();
     this.scene.add(this.modelGroup);
@@ -260,7 +280,7 @@ class ThreeViewerEngine {
   private async loadJointConfig() {
     if (!this.configUrlParams?.configFile) return;
     try {
-      const fullPath = this.configUrlParams.modelPath + this.configUrlParams.configFile;
+      const fullPath = `${this.configUrlParams.modelPath}${this.configUrlParams.configFile}?v=${Date.now()}`;
       const response = await fetch(fullPath);
       if (!response.ok) throw new Error("Config not found");
       const rawData = await response.json();
@@ -329,8 +349,8 @@ class ThreeViewerEngine {
       material = new THREE.MeshBasicMaterial({ color: 0x00ff00, wireframe: true, depthTest: false });
     } else {
       const glowColor = new THREE.Color(visualConfig.color);
-      glowColor.multiplyScalar(10.0);
-      material = new THREE.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0, side: THREE.DoubleSide, toneMapped: false });
+      glowColor.multiplyScalar(1.8);
+      material = new THREE.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0, side: THREE.DoubleSide, toneMapped: true });
     }
     const ring = new THREE.Mesh(geometry, material);
     const jointConf = this.JOINT_CONFIG.find(j => j.id === jointId);
@@ -349,6 +369,8 @@ class ThreeViewerEngine {
       new HDRLoader().setPath(this.configUrlParams.envPath).load(this.configUrlParams.envFile, env => {
         env.mapping = THREE.EquirectangularReflectionMapping;
         this.scene!.environment = env;
+        // 환경광(IBL) 과다로 인해 섀도우가 씻겨나가지 않도록 강도 제어 (기본 1.0 → 0.3)
+        (this.scene as any).environmentIntensity = 0.3;
         if (cb) cb(20);
         const attemptLoad = (fileToLoad: string, isFallback: boolean) => {
           new GLTFLoader()
@@ -410,15 +432,26 @@ class ThreeViewerEngine {
             model.traverse(m => {
               if ((m as THREE.Mesh).isMesh) {
                 const mesh = m as THREE.Mesh;
+                if (mesh.material) mesh.material = (mesh.material as THREE.Material).clone();
                 const mat = mesh.material as any;
                 if (mesh.geometry.type === 'TorusGeometry' || mat.type === 'ShaderMaterial' || mat.wireframe) {
                   mesh.castShadow = false; mesh.receiveShadow = false;
                 } else {
                   mesh.castShadow = true; mesh.receiveShadow = true;
-                  //mat.envMapIntensity = 1.5;
-                  mat.metalness = 0.2;
-                  mat.roughness = 0.6;
-                  mat.needsUpdate = true;
+                  if (mat.isMeshStandardMaterial || mat.isMeshPhysicalMaterial) {
+                    const matName = (mat.name || '').toLowerCase();
+                    const nodeName = (mesh.name || '').toLowerCase();
+                    const isMetal = matName.includes('metal') || matName.includes('steel') || matName.includes('chrome') || matName.includes('joint') || nodeName.includes('shaft') || nodeName.includes('bolt');
+                    if (isMetal) {
+                      mat.metalness = 0.85;
+                      mat.roughness = 0.25;
+                    } else {
+                      mat.metalness = 0.05;
+                      mat.roughness = 0.55;
+                    }
+                    mat.envMapIntensity = 0.6;
+                    mat.needsUpdate = true;
+                  }
                 }
               }
             });
