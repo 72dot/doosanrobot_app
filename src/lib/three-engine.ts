@@ -1,14 +1,19 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { OBB } from 'three/addons/math/OBB.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { getDracoLoader } from './draco-loader';
 import gsap from 'gsap';
-import { useViewerStore, JointConfig } from '@/store/useViewerStore';
+import { useViewerStore, JointConfig, JointTelemetry } from '@/store/useViewerStore';
 import { triggerHaptic } from './haptic-utils';
+
+const toRad = (deg: number) => deg * (Math.PI / 180);
+const toDeg = (rad: number) => rad * (180 / Math.PI);
+const roundDeg = (deg: number) => Math.round(deg * 10) / 10;
 
 export interface CableItemConfig {
   id?: string;
@@ -45,6 +50,330 @@ export const DEFAULT_CABLES_CONFIG: CablesConfig = {
   tension: 0.45,
   items: []
 };
+
+export interface JointConstraintRef {
+  src: (number | string)[];
+  dst: (number | string)[];
+}
+
+export interface JointConstraintRule {
+  target: string;
+  minRef?: JointConstraintRef;
+  maxRef?: JointConstraintRef;
+}
+
+export interface JointConfigItem {
+  id: string;
+  axis: 'x' | 'y' | 'z';
+  limits: [number | string, number | string] | null;
+  constraint?: JointConstraintRule;
+  constraints?: JointConstraintRule[];
+}
+
+export interface CollisionConfig {
+  /** 파츠 간 실시간 물리 충돌(BVH) 정지 활성화 여부 */
+  enabled: boolean;
+  /** 인접 부모-자식 관절 쌍은 단일 축 limits로 제어하고 BVH 검사에서 제외 */
+  ignoreAdjacentPairs: boolean;
+  /** 초기 기본 자세(0°)에서 이미 맞닿아 있는 미세 겹침 삼각형 자동 마스킹 */
+  autoMaskHingeSeam: boolean;
+  /** 큰 각도 이동 시 중간 관통 방지를 위한 스위프 검사 간격(도) */
+  sweepStepDeg: number;
+  /** 충돌 접촉 임계 각도를 찾기 위한 이진 탐색 반복 횟수 */
+  binarySearchSteps: number;
+  /** 충돌 감지 후 시각적 겹침 방지를 위한 안전 여유각(도) */
+  safetyMarginDeg: number;
+  /** 상호 회전 제한이 있을 때 타 축 함께 밀어낼지 여부 */
+  cascadingAutoClamp: boolean;
+  /** 기본 각도 제한(limits) 도달 시 조인트 링 색상 */
+  limitReachColor: string;
+  /** 물리 파츠 접촉(BVH 충돌) 정지 시 조인트 링 색상 */
+  collisionStopColor: string;
+  /** 물리 충돌 검사 대상 비인접 파츠 쌍 목록 */
+  pairs?: [string, string][];
+}
+
+export const DEFAULT_COLLISION_CONFIG: CollisionConfig = {
+  enabled: true,
+  ignoreAdjacentPairs: true,
+  autoMaskHingeSeam: true,
+  sweepStepDeg: 2.0,
+  binarySearchSteps: 8,
+  safetyMarginDeg: 0.3,
+  cascadingAutoClamp: true,
+  limitReachColor: '#ff9f0a',
+  collisionStopColor: '#ff3b30',
+  pairs: [
+    ['arm_frame_joint', 'lower_joint'],
+    ['arm_frame_joint', 'base_joint'],
+    ['arm_pipe_joint', 'lower_joint'],
+    ['arm_pipe_joint', 'base_joint'],
+    ['arm_pipe_joint', 'upper_joint'],
+    ['hand_joint', 'lower_joint'],
+    ['hand_joint', 'base_joint'],
+    ['hand_joint', 'upper_joint'],
+    ['hand_joint', 'arm_frame_joint'],
+    ['upper_joint', 'base_joint']
+  ]
+};
+
+// ============================================================================
+// [물리 충돌 엔진] 로컬 삼각형 BVH + 정확한 OBB 변환 + 양방향 삼각형 교차 검사
+// ============================================================================
+interface BVHNode {
+  minX: number; minY: number; minZ: number;
+  maxX: number; maxY: number; maxZ: number;
+  left: number;
+  right: number;
+  triStart: number;
+  triCount: number;
+}
+
+class PartCollisionCollider {
+  public jointId: string;
+  public jointObj: THREE.Object3D;
+  public localBox = new THREE.Box3();
+  public localOBB = new OBB();
+  public worldOBB = new OBB();
+
+  public triVertices: Float32Array;
+  public triIndices: Uint32Array;
+  public nodes: BVHNode[] = [];
+  public triangleCount = 0;
+
+  private invJointMatrix = new THREE.Matrix4();
+  private meshToJointMatrix = new THREE.Matrix4();
+  private tempVecA = new THREE.Vector3();
+  private tempVecB = new THREE.Vector3();
+  private tempVecC = new THREE.Vector3();
+
+  constructor(jointId: string, jointObj: THREE.Object3D, meshes: THREE.Mesh[]) {
+    this.jointId = jointId;
+    this.jointObj = jointObj;
+
+    jointObj.updateWorldMatrix(true, false);
+    this.invJointMatrix.copy(jointObj.matrixWorld).invert();
+
+    let totalTriCount = 0;
+    for (const mesh of meshes) {
+      const geo = mesh.geometry;
+      if (!geo || !geo.attributes.position) continue;
+      totalTriCount += geo.index ? Math.floor(geo.index.count / 3) : Math.floor(geo.attributes.position.count / 3);
+    }
+    const stride = Math.max(1, Math.ceil(totalTriCount / 60000));
+
+    const rawTris: number[] = [];
+    this.localBox.makeEmpty();
+
+    for (const mesh of meshes) {
+      const geo = mesh.geometry;
+      if (!geo || !geo.attributes.position) continue;
+      mesh.updateWorldMatrix(true, false);
+      this.meshToJointMatrix.multiplyMatrices(this.invJointMatrix, mesh.matrixWorld);
+
+      const pos = geo.attributes.position;
+      const index = geo.index;
+      const triCount = index ? Math.floor(index.count / 3) : Math.floor(pos.count / 3);
+
+      for (let t = 0; t < triCount; t += stride) {
+        const i0 = index ? index.getX(t * 3) : t * 3;
+        const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+        const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+
+        this.tempVecA.fromBufferAttribute(pos, i0).applyMatrix4(this.meshToJointMatrix);
+        this.tempVecB.fromBufferAttribute(pos, i1).applyMatrix4(this.meshToJointMatrix);
+        this.tempVecC.fromBufferAttribute(pos, i2).applyMatrix4(this.meshToJointMatrix);
+
+        rawTris.push(
+          this.tempVecA.x, this.tempVecA.y, this.tempVecA.z,
+          this.tempVecB.x, this.tempVecB.y, this.tempVecB.z,
+          this.tempVecC.x, this.tempVecC.y, this.tempVecC.z
+        );
+        this.localBox.expandByPoint(this.tempVecA);
+        this.localBox.expandByPoint(this.tempVecB);
+        this.localBox.expandByPoint(this.tempVecC);
+      }
+    }
+
+    this.triVertices = new Float32Array(rawTris);
+    const numTris = this.triVertices.length / 9;
+    this.triangleCount = numTris;
+    this.triIndices = new Uint32Array(numTris);
+    for (let i = 0; i < numTris; i++) this.triIndices[i] = i;
+
+    if (!this.localBox.isEmpty()) {
+      this.localOBB.fromBox3(this.localBox);
+    }
+    if (numTris > 0) {
+      this.buildBVH(0, numTris);
+    }
+  }
+
+  public updateWorldOBB(): void {
+    const m = this.jointObj.matrixWorld;
+    const e = m.elements;
+    const sx = Math.hypot(e[0], e[1], e[2]);
+    const sy = Math.hypot(e[4], e[5], e[6]);
+    const sz = Math.hypot(e[8], e[9], e[10]);
+
+    this.worldOBB.center.copy(this.localOBB.center).applyMatrix4(m);
+    this.worldOBB.halfSize.set(
+      this.localOBB.halfSize.x * sx,
+      this.localOBB.halfSize.y * sy,
+      this.localOBB.halfSize.z * sz
+    );
+
+    const invSx = sx > 1e-8 ? 1.0 / sx : 0.0;
+    const invSy = sy > 1e-8 ? 1.0 / sy : 0.0;
+    const invSz = sz > 1e-8 ? 1.0 / sz : 0.0;
+    this.worldOBB.rotation.set(
+      e[0] * invSx, e[4] * invSy, e[8] * invSz,
+      e[1] * invSx, e[5] * invSy, e[9] * invSz,
+      e[2] * invSx, e[6] * invSy, e[10] * invSz
+    );
+  }
+
+  private buildBVH(start: number, count: number): number {
+    const nodeIdx = this.nodes.length;
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+
+    for (let i = start; i < start + count; i++) {
+      const base = this.triIndices[i] * 9;
+      for (let v = 0; v < 9; v += 3) {
+        const x = this.triVertices[base + v];
+        const y = this.triVertices[base + v + 1];
+        const z = this.triVertices[base + v + 2];
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+        if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+      }
+    }
+
+    const node: BVHNode = {
+      minX, minY, minZ, maxX, maxY, maxZ,
+      left: -1, right: -1,
+      triStart: start, triCount: count
+    };
+    this.nodes.push(node);
+
+    if (count <= 6) return nodeIdx;
+
+    const extX = maxX - minX;
+    const extY = maxY - minY;
+    const extZ = maxZ - minZ;
+    const axis = extX >= extY && extX >= extZ ? 0 : (extY >= extZ ? 1 : 2);
+    const splitPos = axis === 0 ? (minX + maxX) * 0.5 : (axis === 1 ? (minY + maxY) * 0.5 : (minZ + maxZ) * 0.5);
+
+    let mid = start;
+    for (let i = start; i < start + count; i++) {
+      const base = this.triIndices[i] * 9;
+      const centroid = (this.triVertices[base + axis] + this.triVertices[base + 3 + axis] + this.triVertices[base + 6 + axis]) / 3;
+      if (centroid < splitPos) {
+        const tmp = this.triIndices[i];
+        this.triIndices[i] = this.triIndices[mid];
+        this.triIndices[mid] = tmp;
+        mid++;
+      }
+    }
+
+    if (mid === start || mid === start + count) {
+      mid = start + (count >> 1);
+    }
+
+    node.left = this.buildBVH(start, mid - start);
+    node.right = this.buildBVH(mid, start + count - mid);
+    return nodeIdx;
+  }
+
+  public dispose(): void {
+    this.nodes = [];
+  }
+}
+
+function segmentIntersectsTriangle(
+  sx: number, sy: number, sz: number,
+  ex: number, ey: number, ez: number,
+  v0x: number, v0y: number, v0z: number,
+  e1x: number, e1y: number, e1z: number,
+  e2x: number, e2y: number, e2z: number
+): boolean {
+  const dx = ex - sx, dy = ey - sy, dz = ez - sz;
+  const px = dy * e2z - dz * e2y;
+  const py = dz * e2x - dx * e2z;
+  const pz = dx * e2y - dy * e2x;
+  const det = e1x * px + e1y * py + e1z * pz;
+  if (Math.abs(det) < 1e-10) return false;
+
+  const invDet = 1.0 / det;
+  const tx = sx - v0x, ty = sy - v0y, tz = sz - v0z;
+  const u = (tx * px + ty * py + tz * pz) * invDet;
+  if (u < -1e-6 || u > 1.0 + 1e-6) return false;
+
+  const qx = ty * e1z - tz * e1y;
+  const qy = tz * e1x - tx * e1z;
+  const qz = tx * e1y - ty * e1x;
+  const v = (dx * qx + dy * qy + dz * qz) * invDet;
+  if (v < -1e-6 || u + v > 1.0 + 1e-6) return false;
+
+  const t = (e2x * qx + e2y * qy + e2z * qz) * invDet;
+  return t >= -1e-6 && t <= 1.0 + 1e-6;
+}
+
+function trianglesIntersect(
+  ax0: number, ay0: number, az0: number,
+  ax1: number, ay1: number, az1: number,
+  ax2: number, ay2: number, az2: number,
+  bx0: number, by0: number, bz0: number,
+  bx1: number, by1: number, bz1: number,
+  bx2: number, by2: number, bz2: number
+): boolean {
+  const e1x = ax1 - ax0, e1y = ay1 - ay0, e1z = az1 - az0;
+  const e2x = ax2 - ax0, e2y = ay2 - ay0, e2z = az2 - az0;
+  const nax = e1y * e2z - e1z * e2y;
+  const nay = e1z * e2x - e1x * e2z;
+  const naz = e1x * e2y - e1y * e2x;
+  if (nax * nax + nay * nay + naz * naz < 1e-14) return false;
+
+  const db0 = (bx0 - ax0) * nax + (by0 - ay0) * nay + (bz0 - az0) * naz;
+  const db1 = (bx1 - ax0) * nax + (by1 - ay0) * nay + (bz1 - az0) * naz;
+  const db2 = (bx2 - ax0) * nax + (by2 - ay0) * nay + (bz2 - az0) * naz;
+  if ((db0 > 1e-7 && db1 > 1e-7 && db2 > 1e-7) || (db0 < -1e-7 && db1 < -1e-7 && db2 < -1e-7)) return false;
+
+  const f1x = bx1 - bx0, f1y = by1 - by0, f1z = bz1 - bz0;
+  const f2x = bx2 - bx0, f2y = by2 - by0, f2z = bz2 - bz0;
+  const nbx = f1y * f2z - f1z * f2y;
+  const nby = f1z * f2x - f1x * f2z;
+  const nbz = f1x * f2y - f1y * f2x;
+  if (nbx * nbx + nby * nby + nbz * nbz < 1e-14) return false;
+
+  const da0 = (ax0 - bx0) * nbx + (ay0 - by0) * nby + (az0 - bz0) * nbz;
+  const da1 = (ax1 - bx0) * nbx + (ay1 - by0) * nby + (az1 - bz0) * nbz;
+  const da2 = (ax2 - bx0) * nbx + (ay2 - by0) * nby + (az2 - bz0) * nbz;
+  if ((da0 > 1e-7 && da1 > 1e-7 && da2 > 1e-7) || (da0 < -1e-7 && da1 < -1e-7 && da2 < -1e-7)) return false;
+
+  if (!((db0 > 1e-7 && db1 > 1e-7) || (db0 < -1e-7 && db1 < -1e-7))) {
+    if (segmentIntersectsTriangle(bx0, by0, bz0, bx1, by1, bz1, ax0, ay0, az0, e1x, e1y, e1z, e2x, e2y, e2z)) return true;
+  }
+  if (!((db1 > 1e-7 && db2 > 1e-7) || (db1 < -1e-7 && db2 < -1e-7))) {
+    if (segmentIntersectsTriangle(bx1, by1, bz1, bx2, by2, bz2, ax0, ay0, az0, e1x, e1y, e1z, e2x, e2y, e2z)) return true;
+  }
+  if (!((db2 > 1e-7 && db0 > 1e-7) || (db2 < -1e-7 && db0 < -1e-7))) {
+    if (segmentIntersectsTriangle(bx2, by2, bz2, bx0, by0, bz0, ax0, ay0, az0, e1x, e1y, e1z, e2x, e2y, e2z)) return true;
+  }
+
+  if (!((da0 > 1e-7 && da1 > 1e-7) || (da0 < -1e-7 && da1 < -1e-7))) {
+    if (segmentIntersectsTriangle(ax0, ay0, az0, ax1, ay1, az1, bx0, by0, bz0, f1x, f1y, f1z, f2x, f2y, f2z)) return true;
+  }
+  if (!((da1 > 1e-7 && da2 > 1e-7) || (da1 < -1e-7 && da2 < -1e-7))) {
+    if (segmentIntersectsTriangle(ax1, ay1, az1, ax2, ay2, az2, bx0, by0, bz0, f1x, f1y, f1z, f2x, f2y, f2z)) return true;
+  }
+  if (!((da2 > 1e-7 && da0 > 1e-7) || (da2 < -1e-7 && da0 < -1e-7))) {
+    if (segmentIntersectsTriangle(ax2, ay2, az2, ax0, ay0, az0, bx0, by0, bz0, f1x, f1y, f1z, f2x, f2y, f2z)) return true;
+  }
+
+  return false;
+}
 
 /**
  * GC(가비지 컬렉션) 0바이트 고성능 실시간 베지어 튜브 클래스
@@ -320,6 +649,19 @@ class ThreeViewerEngine {
   private dynamicHoses: HighPerfDynamicHose[] = [];
   private currentModelRoot: THREE.Object3D | null = null;
 
+  // 물리 충돌(BVH) 및 텔레메트리 프로퍼티
+  public jointTelemetry: Record<string, JointTelemetry> = {};
+  public partColliders: Record<string, PartCollisionCollider> = {};
+  public activeCollisionPairs: [string, string][] = [];
+  public lastCollisionPair: [string, string] | null = null;
+  private pairMaskedTrianglesA = new Map<string, Set<number>>();
+  private pairMaskedTrianglesB = new Map<string, Set<number>>();
+  private bvhStackA = new Int32Array(128);
+  private bvhStackB = new Int32Array(128);
+  private invAMatrix = new THREE.Matrix4();
+  private bToAMatrix = new THREE.Matrix4();
+  public isCalibrationBypass = false;
+
   private ringFades: Record<string, any> = {};
   private easeInOutExpo = gsap.parseEase("expo.inOut");
   private baseScale = 1.0;
@@ -364,7 +706,8 @@ class ThreeViewerEngine {
         debug: false,
         base_plate: { enabled: true, target: "base_body_joint", radius: 1.0, color_inner: [0, 0, 0, 0.5], color_outer: [0, 0, 0, 0] },
         joint_rings: { enabled: true, color: "#00e600", radius: 0.35, tube: 0.02, opacity: 1.0 },
-        cables: { ...DEFAULT_CABLES_CONFIG }
+        cables: { ...DEFAULT_CABLES_CONFIG },
+        collision: { ...DEFAULT_COLLISION_CONFIG }
       }
     };
 
@@ -565,6 +908,7 @@ class ThreeViewerEngine {
     if (vars) {
       if (data.visuals) traverse(data.visuals);
       if (data.cables) traverse(data.cables);
+      if (data.collision) traverse(data.collision);
       if (data.joints) traverse(data.joints);
     }
 
@@ -573,9 +917,13 @@ class ThreeViewerEngine {
       if (data.visuals.joint_rings) Object.assign(config.joint_rings, data.visuals.joint_rings);
       if (data.visuals.debug !== undefined) config.debug = data.visuals.debug;
       if (data.visuals.cables) Object.assign(config.cables, data.visuals.cables);
+      if (data.visuals.collision) Object.assign(config.collision, data.visuals.collision);
     }
     if (data.cables) {
       Object.assign(config.cables, data.cables);
+    }
+    if (data.collision) {
+      Object.assign(config.collision, data.collision);
     }
 
     if (!data || (!data.variables && !data.joints)) return data.joints || data;
@@ -888,6 +1236,10 @@ class ThreeViewerEngine {
               this.initDynamicHoses(model, visuals.cables);
             }
 
+            // 물리 충돌(BVH) 콜라이더 및 관절 텔레메트리 초기화
+            this.initPartCollisionColliders(model);
+            this.initJointTelemetry();
+
             if (cb) cb(100);
             resolveMain();
           }, (xhr) => {
@@ -911,6 +1263,683 @@ class ThreeViewerEngine {
     });
   }
 
+  // ============== COLLISION ENGINE & KINEMATICS ==============
+
+  private getCollisionMeshesForJoint(jointObj: THREE.Object3D): THREE.Mesh[] {
+    const meshes: THREE.Mesh[] = [];
+    const collect = (node: THREE.Object3D, isRoot: boolean) => {
+      if (!isRoot && node.name && node.name.endsWith('_joint')) return;
+      if (!isRoot && node.name && node.name.endsWith('_mesh')) return;
+
+      if ((node as THREE.Mesh).isMesh) {
+        const m = node as THREE.Mesh;
+        const geoType = m.geometry?.type;
+        const matType = (m.material as any)?.type;
+        if (
+          m.geometry?.attributes?.position &&
+          geoType !== 'TorusGeometry' &&
+          matType !== 'ShaderMaterial' &&
+          !(m.material as any)?.wireframe
+        ) {
+          meshes.push(m);
+        }
+      }
+
+      for (let i = 0; i < node.children.length; i++) {
+        collect(node.children[i], false);
+      }
+    };
+    collect(jointObj, true);
+    return meshes;
+  }
+
+  private getNearestParentJointId(jointObj: THREE.Object3D): string | null {
+    let curr: THREE.Object3D | null = jointObj.parent;
+    while (curr && curr !== this.currentModelRoot && curr !== this.modelGroup) {
+      if (curr.name && this.partColliders[curr.name]) {
+        return curr.name;
+      }
+      curr = curr.parent;
+    }
+    return null;
+  }
+
+  private isAdjacentJointPair(idA: string, idB: string): boolean {
+    const colA = this.partColliders[idA];
+    const colB = this.partColliders[idB];
+    if (!colA || !colB) return false;
+    return (
+      this.getNearestParentJointId(colA.jointObj) === idB ||
+      this.getNearestParentJointId(colB.jointObj) === idA
+    );
+  }
+
+  public initPartCollisionColliders(model: THREE.Object3D) {
+    Object.values(this.partColliders).forEach(c => c.dispose());
+    this.partColliders = {};
+    this.activeCollisionPairs = [];
+    this.pairMaskedTrianglesA.clear();
+    this.pairMaskedTrianglesB.clear();
+
+    const colConf = this.configUrlParams?.visuals?.collision || DEFAULT_COLLISION_CONFIG;
+    if (!colConf.enabled) return;
+
+    if (this.modelGroup) this.modelGroup.updateMatrixWorld(true);
+    model.updateMatrixWorld(true);
+
+    const candidateJointIds = ['base_joint', ...this.JOINT_CONFIG.map(j => j.id)];
+    const uniqueJointIds = Array.from(new Set(candidateJointIds));
+
+    for (const jointId of uniqueJointIds) {
+      const jointObj =
+        this.loadedJoints[jointId] ||
+        model.getObjectByName(jointId) ||
+        (jointId === 'base_joint' ? model.getObjectByName('base') : null);
+      if (!jointObj) continue;
+
+      const meshes = this.getCollisionMeshesForJoint(jointObj);
+      if (meshes.length === 0) continue;
+
+      this.partColliders[jointId] = new PartCollisionCollider(jointId, jointObj, meshes);
+    }
+
+    const ignoreAdjacent = colConf.ignoreAdjacentPairs !== false;
+    const configuredPairs = colConf.pairs && colConf.pairs.length > 0
+      ? colConf.pairs
+      : (DEFAULT_COLLISION_CONFIG.pairs || []);
+
+    const pairSet = new Set<string>();
+    const rawPairs: [string, string][] = [];
+
+    const tryAddPair = (aRaw: string, bRaw: string) => {
+      const a = aRaw.endsWith('_joint') ? aRaw : `${aRaw}_joint`;
+      const b = bRaw.endsWith('_joint') ? bRaw : `${bRaw}_joint`;
+      if (a === b || !this.partColliders[a] || !this.partColliders[b]) return;
+      if (ignoreAdjacent && this.isAdjacentJointPair(a, b)) return;
+      const canon = a < b ? `${a}|${b}` : `${b}|${a}`;
+      if (pairSet.has(canon)) return;
+      pairSet.add(canon);
+      rawPairs.push([a, b]);
+    };
+
+    for (const [a, b] of configuredPairs) {
+      tryAddPair(a, b);
+    }
+
+    const colliderIds = Object.keys(this.partColliders);
+    for (let i = 0; i < colliderIds.length; i++) {
+      for (let j = i + 1; j < colliderIds.length; j++) {
+        tryAddPair(colliderIds[i], colliderIds[j]);
+      }
+    }
+
+    this.activeCollisionPairs = rawPairs;
+
+    if (colConf.autoMaskHingeSeam !== false) {
+      this.calibrateRestHingeMasks(model);
+    }
+  }
+
+  private calibrateRestHingeMasks(model: THREE.Object3D) {
+    const saved: Record<string, number> = {};
+    for (const jDef of this.JOINT_CONFIG) {
+      const obj = this.loadedJoints[jDef.id];
+      if (obj) saved[jDef.id] = obj.rotation[jDef.axis as 'x' | 'y' | 'z'];
+    }
+
+    model.updateMatrixWorld(true);
+
+    for (const [idA, idB] of this.activeCollisionPairs) {
+      const key = `${idA}|${idB}`;
+      const maskA = new Set<number>();
+      const maskB = new Set<number>();
+      this.pairMaskedTrianglesA.set(key, maskA);
+      this.pairMaskedTrianglesB.set(key, maskB);
+
+      this.collectIntersectingTriangles(idA, idB, maskA, maskB);
+    }
+
+    for (const jDef of this.JOINT_CONFIG) {
+      const obj = this.loadedJoints[jDef.id];
+      if (obj && saved[jDef.id] !== undefined) obj.rotation[jDef.axis as 'x' | 'y' | 'z'] = saved[jDef.id];
+    }
+    model.updateMatrixWorld(true);
+  }
+
+  private collectIntersectingTriangles(idA: string, idB: string, outMaskA: Set<number>, outMaskB: Set<number>) {
+    const colA = this.partColliders[idA];
+    const colB = this.partColliders[idB];
+    if (!colA || !colB || colA.nodes.length === 0 || colB.nodes.length === 0) return;
+
+    colA.updateWorldOBB();
+    colB.updateWorldOBB();
+    if (!colA.worldOBB.intersectsOBB(colB.worldOBB)) return;
+
+    this.invAMatrix.copy(colA.jointObj.matrixWorld).invert();
+    this.bToAMatrix.multiplyMatrices(this.invAMatrix, colB.jointObj.matrixWorld);
+    const m = this.bToAMatrix.elements;
+    const m00 = m[0], m01 = m[4], m02 = m[8],  m03 = m[12];
+    const m10 = m[1], m11 = m[5], m12 = m[9],  m13 = m[13];
+    const m20 = m[2], m21 = m[6], m22 = m[10], m23 = m[14];
+
+    const nodesA = colA.nodes;
+    const nodesB = colB.nodes;
+    const vertsA = colA.triVertices;
+    const vertsB = colB.triVertices;
+    const idxA = colA.triIndices;
+    const idxB = colB.triIndices;
+
+    const stackA = this.bvhStackA;
+    const stackB = this.bvhStackB;
+    stackA[0] = 0;
+    stackB[0] = 0;
+    let sp = 1;
+    const maxStack = stackA.length - 4;
+
+    while (sp > 0) {
+      sp--;
+      const nodeIdxA = stackA[sp];
+      const nodeIdxB = stackB[sp];
+      const na = nodesA[nodeIdxA];
+      const nb = nodesB[nodeIdxB];
+
+      const cx = (nb.minX + nb.maxX) * 0.5;
+      const cy = (nb.minY + nb.maxY) * 0.5;
+      const cz = (nb.minZ + nb.maxZ) * 0.5;
+      const ex = (nb.maxX - nb.minX) * 0.5;
+      const ey = (nb.maxY - nb.minY) * 0.5;
+      const ez = (nb.maxZ - nb.minZ) * 0.5;
+
+      const tcx = m00 * cx + m01 * cy + m02 * cz + m03;
+      const tcy = m10 * cx + m11 * cy + m12 * cz + m13;
+      const tcz = m20 * cx + m21 * cy + m22 * cz + m23;
+
+      const tex = Math.abs(m00) * ex + Math.abs(m01) * ey + Math.abs(m02) * ez;
+      const tey = Math.abs(m10) * ex + Math.abs(m11) * ey + Math.abs(m12) * ez;
+      const tez = Math.abs(m20) * ex + Math.abs(m21) * ey + Math.abs(m22) * ez;
+
+      if (tcx + tex < na.minX || tcx - tex > na.maxX) continue;
+      if (tcy + tey < na.minY || tcy - tey > na.maxY) continue;
+      if (tcz + tez < na.minZ || tcz - tez > na.maxZ) continue;
+
+      const isLeafA = na.left === -1;
+      const isLeafB = nb.left === -1;
+
+      if (isLeafA && isLeafB) {
+        for (let ia = na.triStart; ia < na.triStart + na.triCount; ia++) {
+          const triIdA = idxA[ia];
+          const baseA = triIdA * 9;
+          const ax0 = vertsA[baseA],     ay0 = vertsA[baseA + 1], az0 = vertsA[baseA + 2];
+          const ax1 = vertsA[baseA + 3], ay1 = vertsA[baseA + 4], az1 = vertsA[baseA + 5];
+          const ax2 = vertsA[baseA + 6], ay2 = vertsA[baseA + 7], az2 = vertsA[baseA + 8];
+
+          for (let ib = nb.triStart; ib < nb.triStart + nb.triCount; ib++) {
+            const triIdB = idxB[ib];
+            const baseB = triIdB * 9;
+            const rbx0 = vertsB[baseB],     rby0 = vertsB[baseB + 1], rbz0 = vertsB[baseB + 2];
+            const rbx1 = vertsB[baseB + 3], rby1 = vertsB[baseB + 4], rbz1 = vertsB[baseB + 5];
+            const rbx2 = vertsB[baseB + 6], rby2 = vertsB[baseB + 7], rbz2 = vertsB[baseB + 8];
+
+            const bx0 = m00 * rbx0 + m01 * rby0 + m02 * rbz0 + m03;
+            const by0 = m10 * rbx0 + m11 * rby0 + m12 * rbz0 + m13;
+            const bz0 = m20 * rbx0 + m21 * rby0 + m22 * rbz0 + m23;
+
+            const bx1 = m00 * rbx1 + m01 * rby1 + m02 * rbz1 + m03;
+            const by1 = m10 * rbx1 + m11 * rby1 + m12 * rbz1 + m13;
+            const bz1 = m20 * rbx1 + m21 * rby1 + m22 * rbz1 + m23;
+
+            const bx2 = m00 * rbx2 + m01 * rby2 + m02 * rbz2 + m03;
+            const by2 = m10 * rbx2 + m11 * rby2 + m12 * rbz2 + m13;
+            const bz2 = m20 * rbx2 + m21 * rby2 + m22 * rbz2 + m23;
+
+            if (trianglesIntersect(ax0, ay0, az0, ax1, ay1, az1, ax2, ay2, az2, bx0, by0, bz0, bx1, by1, bz1, bx2, by2, bz2)) {
+              outMaskA.add(triIdA);
+              outMaskB.add(triIdB);
+            }
+          }
+        }
+      } else if (sp < maxStack) {
+        if (isLeafA) {
+          stackA[sp] = nodeIdxA; stackB[sp] = nb.left; sp++;
+          stackA[sp] = nodeIdxA; stackB[sp] = nb.right; sp++;
+        } else if (isLeafB) {
+          stackA[sp] = na.left;  stackB[sp] = nodeIdxB; sp++;
+          stackA[sp] = na.right; stackB[sp] = nodeIdxB; sp++;
+        } else {
+          stackA[sp] = na.left;  stackB[sp] = nb.left;  sp++;
+          stackA[sp] = na.left;  stackB[sp] = nb.right; sp++;
+          stackA[sp] = na.right; stackB[sp] = nb.left;  sp++;
+          stackA[sp] = na.right; stackB[sp] = nb.right; sp++;
+        }
+      }
+    }
+  }
+
+  private testPartPairIntersection(idA: string, idB: string): boolean {
+    const colA = this.partColliders[idA];
+    const colB = this.partColliders[idB];
+    if (!colA || !colB || colA.nodes.length === 0 || colB.nodes.length === 0) return false;
+
+    colA.updateWorldOBB();
+    colB.updateWorldOBB();
+    if (!colA.worldOBB.intersectsOBB(colB.worldOBB)) return false;
+
+    const key = `${idA}|${idB}`;
+    const maskA = this.pairMaskedTrianglesA.get(key);
+    const maskB = this.pairMaskedTrianglesB.get(key);
+
+    this.invAMatrix.copy(colA.jointObj.matrixWorld).invert();
+    this.bToAMatrix.multiplyMatrices(this.invAMatrix, colB.jointObj.matrixWorld);
+
+    const m = this.bToAMatrix.elements;
+    const m00 = m[0], m01 = m[4], m02 = m[8],  m03 = m[12];
+    const m10 = m[1], m11 = m[5], m12 = m[9],  m13 = m[13];
+    const m20 = m[2], m21 = m[6], m22 = m[10], m23 = m[14];
+
+    const nodesA = colA.nodes;
+    const nodesB = colB.nodes;
+    const vertsA = colA.triVertices;
+    const vertsB = colB.triVertices;
+    const idxA = colA.triIndices;
+    const idxB = colB.triIndices;
+
+    const stackA = this.bvhStackA;
+    const stackB = this.bvhStackB;
+    stackA[0] = 0;
+    stackB[0] = 0;
+    let sp = 1;
+    const maxStack = stackA.length - 4;
+
+    while (sp > 0) {
+      sp--;
+      const nodeIdxA = stackA[sp];
+      const nodeIdxB = stackB[sp];
+      const na = nodesA[nodeIdxA];
+      const nb = nodesB[nodeIdxB];
+
+      const cx = (nb.minX + nb.maxX) * 0.5;
+      const cy = (nb.minY + nb.maxY) * 0.5;
+      const cz = (nb.minZ + nb.maxZ) * 0.5;
+      const ex = (nb.maxX - nb.minX) * 0.5;
+      const ey = (nb.maxY - nb.minY) * 0.5;
+      const ez = (nb.maxZ - nb.minZ) * 0.5;
+
+      const tcx = m00 * cx + m01 * cy + m02 * cz + m03;
+      const tcy = m10 * cx + m11 * cy + m12 * cz + m13;
+      const tcz = m20 * cx + m21 * cy + m22 * cz + m23;
+
+      const tex = Math.abs(m00) * ex + Math.abs(m01) * ey + Math.abs(m02) * ez;
+      const tey = Math.abs(m10) * ex + Math.abs(m11) * ey + Math.abs(m12) * ez;
+      const tez = Math.abs(m20) * ex + Math.abs(m21) * ey + Math.abs(m22) * ez;
+
+      if (tcx + tex < na.minX || tcx - tex > na.maxX) continue;
+      if (tcy + tey < na.minY || tcy - tey > na.maxY) continue;
+      if (tcz + tez < na.minZ || tcz - tez > na.maxZ) continue;
+
+      const isLeafA = na.left === -1;
+      const isLeafB = nb.left === -1;
+
+      if (isLeafA && isLeafB) {
+        for (let ia = na.triStart; ia < na.triStart + na.triCount; ia++) {
+          const triIdA = idxA[ia];
+          if (maskA && maskA.has(triIdA)) continue;
+
+          const baseA = triIdA * 9;
+          const ax0 = vertsA[baseA],     ay0 = vertsA[baseA + 1], az0 = vertsA[baseA + 2];
+          const ax1 = vertsA[baseA + 3], ay1 = vertsA[baseA + 4], az1 = vertsA[baseA + 5];
+          const ax2 = vertsA[baseA + 6], ay2 = vertsA[baseA + 7], az2 = vertsA[baseA + 8];
+
+          for (let ib = nb.triStart; ib < nb.triStart + nb.triCount; ib++) {
+            const triIdB = idxB[ib];
+            if (maskB && maskB.has(triIdB)) continue;
+
+            const baseB = triIdB * 9;
+            const rbx0 = vertsB[baseB],     rby0 = vertsB[baseB + 1], rbz0 = vertsB[baseB + 2];
+            const rbx1 = vertsB[baseB + 3], rby1 = vertsB[baseB + 4], rbz1 = vertsB[baseB + 5];
+            const rbx2 = vertsB[baseB + 6], rby2 = vertsB[baseB + 7], rbz2 = vertsB[baseB + 8];
+
+            const bx0 = m00 * rbx0 + m01 * rby0 + m02 * rbz0 + m03;
+            const by0 = m10 * rbx0 + m11 * rby0 + m12 * rbz0 + m13;
+            const bz0 = m20 * rbx0 + m21 * rby0 + m22 * rbz0 + m23;
+
+            const bx1 = m00 * rbx1 + m01 * rby1 + m02 * rbz1 + m03;
+            const by1 = m10 * rbx1 + m11 * rby1 + m12 * rbz1 + m13;
+            const bz1 = m20 * rbx1 + m21 * rby1 + m22 * rbz1 + m23;
+
+            const bx2 = m00 * rbx2 + m01 * rby2 + m02 * rbz2 + m03;
+            const by2 = m10 * rbx2 + m11 * rby2 + m12 * rbz2 + m13;
+            const bz2 = m20 * rbx2 + m21 * rby2 + m22 * rbz2 + m23;
+
+            if (trianglesIntersect(ax0, ay0, az0, ax1, ay1, az1, ax2, ay2, az2, bx0, by0, bz0, bx1, by1, bz1, bx2, by2, bz2)) {
+              return true;
+            }
+          }
+        }
+      } else if (sp < maxStack) {
+        if (isLeafA) {
+          stackA[sp] = nodeIdxA; stackB[sp] = nb.left; sp++;
+          stackA[sp] = nodeIdxA; stackB[sp] = nb.right; sp++;
+        } else if (isLeafB) {
+          stackA[sp] = na.left;  stackB[sp] = nodeIdxB; sp++;
+          stackA[sp] = na.right; stackB[sp] = nodeIdxB; sp++;
+        } else {
+          stackA[sp] = na.left;  stackB[sp] = nb.left;  sp++;
+          stackA[sp] = na.left;  stackB[sp] = nb.right; sp++;
+          stackA[sp] = na.right; stackB[sp] = nb.left;  sp++;
+          stackA[sp] = na.right; stackB[sp] = nb.right; sp++;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  public checkLookAheadCollision(jointIdOrMap: string | Record<string, number>, candidateDeg?: number): [string, string] | null {
+    const colConf = this.configUrlParams?.visuals?.collision || DEFAULT_COLLISION_CONFIG;
+    if (!colConf.enabled || this.activeCollisionPairs.length === 0 || !this.currentModelRoot) return null;
+
+    const angleMap: Record<string, number> = typeof jointIdOrMap === 'string'
+      ? { [jointIdOrMap]: candidateDeg ?? (useViewerStore.getState().logicalTargets[jointIdOrMap] ?? 0) }
+      : jointIdOrMap;
+
+    const savedRotations: Record<string, number> = {};
+    for (const jDef of this.JOINT_CONFIG) {
+      const obj = this.loadedJoints[jDef.id];
+      if (!obj) continue;
+      savedRotations[jDef.id] = obj.rotation[jDef.axis as 'x' | 'y' | 'z'];
+      const logicalDeg = angleMap[jDef.id] !== undefined
+        ? angleMap[jDef.id]
+        : (useViewerStore.getState().logicalTargets[jDef.id] ?? toDeg(obj.rotation[jDef.axis as 'x' | 'y' | 'z']));
+      obj.rotation[jDef.axis as 'x' | 'y' | 'z'] = toRad(logicalDeg);
+    }
+
+    this.currentModelRoot.updateMatrixWorld(true);
+
+    let hitPair: [string, string] | null = null;
+    for (const [idA, idB] of this.activeCollisionPairs) {
+      if (this.testPartPairIntersection(idA, idB)) {
+        hitPair = [idA, idB];
+        break;
+      }
+    }
+
+    for (const jDef of this.JOINT_CONFIG) {
+      const obj = this.loadedJoints[jDef.id];
+      if (obj && savedRotations[jDef.id] !== undefined) {
+        obj.rotation[jDef.axis as 'x' | 'y' | 'z'] = savedRotations[jDef.id];
+      }
+    }
+    this.currentModelRoot.updateMatrixWorld(true);
+
+    return hitPair;
+  }
+
+  private solveCollisionFreeMove(
+    jointId: string,
+    startDeg: number,
+    desiredDeg: number,
+    depJointId: string | null,
+    curDepDeg: number,
+    computeDepDeg: (primaryDeg: number) => number
+  ): { safeDeg: number; safeDepDeg: number; hitPair: [string, string] | null } {
+    const desiredDepDeg = computeDepDeg(desiredDeg);
+    const totalDelta = desiredDeg - startDeg;
+
+    if (Math.abs(totalDelta) <= 0.0001 && Math.abs(desiredDepDeg - curDepDeg) <= 0.0001) {
+      return { safeDeg: desiredDeg, safeDepDeg: desiredDepDeg, hitPair: null };
+    }
+
+    const checkPose = (deg: number): [string, string] | null => {
+      if (depJointId) {
+        return this.checkLookAheadCollision({ [jointId]: deg, [depJointId]: computeDepDeg(deg) });
+      }
+      return this.checkLookAheadCollision(jointId, deg);
+    };
+
+    const startHit = checkPose(startDeg);
+    if (startHit) {
+      const desiredHit = checkPose(desiredDeg);
+      if (!desiredHit) {
+        return { safeDeg: desiredDeg, safeDepDeg: desiredDepDeg, hitPair: null };
+      }
+      if (Math.abs(desiredDeg) < Math.abs(startDeg)) {
+        return { safeDeg: desiredDeg, safeDepDeg: desiredDepDeg, hitPair: desiredHit };
+      }
+      return { safeDeg: startDeg, safeDepDeg: curDepDeg, hitPair: startHit };
+    }
+
+    const colConf = this.configUrlParams?.visuals?.collision || DEFAULT_COLLISION_CONFIG;
+    const sweepStep = Math.max(0.5, colConf.sweepStepDeg ?? 2.0);
+    const numSteps = Math.max(1, Math.ceil(Math.abs(totalDelta) / sweepStep));
+
+    let safeDeg = startDeg;
+    let unsafeDeg = desiredDeg;
+    let hitPair: [string, string] | null = null;
+
+    for (let s = 1; s <= numSteps; s++) {
+      const sampleDeg = startDeg + (totalDelta * s) / numSteps;
+      const hit = checkPose(sampleDeg);
+      if (hit) {
+        hitPair = hit;
+        unsafeDeg = sampleDeg;
+        break;
+      }
+      safeDeg = sampleDeg;
+    }
+
+    if (!hitPair) {
+      return { safeDeg: desiredDeg, safeDepDeg: desiredDepDeg, hitPair: null };
+    }
+
+    const steps = colConf.binarySearchSteps ?? 8;
+    for (let i = 0; i < steps; i++) {
+      const midDeg = (safeDeg + unsafeDeg) * 0.5;
+      const midHit = checkPose(midDeg);
+      if (midHit) {
+        hitPair = midHit;
+        unsafeDeg = midDeg;
+      } else {
+        safeDeg = midDeg;
+      }
+    }
+
+    const marginDeg = Math.max(0, colConf.safetyMarginDeg ?? 0.3);
+    if (marginDeg > 0 && Math.abs(safeDeg - startDeg) > 0.001) {
+      const dir = Math.sign(safeDeg - startDeg);
+      const backedOff = safeDeg - dir * marginDeg;
+      if ((dir > 0 && backedOff > startDeg) || (dir < 0 && backedOff < startDeg)) {
+        safeDeg = backedOff;
+      } else {
+        safeDeg = startDeg;
+      }
+    }
+
+    return {
+      safeDeg,
+      safeDepDeg: computeDepDeg(safeDeg),
+      hitPair
+    };
+  }
+
+  private enforceDependentJointLimits(changedJointId: string) {
+    const colConf = this.configUrlParams?.visuals?.collision || DEFAULT_COLLISION_CONFIG;
+    if (colConf.cascadingAutoClamp === false) return;
+
+    for (const jDef of this.JOINT_CONFIG) {
+      if (jDef.id === changedJointId || !jDef.limits) continue;
+      const dynLimits = this.getDynamicLimits(jDef);
+      if (!dynLimits) continue;
+
+      const curDeg = useViewerStore.getState().logicalTargets[jDef.id] ?? 0;
+      const [min, max] = dynLimits;
+      let clampedDeg = curDeg;
+      if (curDeg < min) clampedDeg = min;
+      else if (curDeg > max) clampedDeg = max;
+
+      if (Math.abs(clampedDeg - curDeg) > 0.001) {
+        if (!this.checkLookAheadCollision(jDef.id, clampedDeg)) {
+          useViewerStore.getState().setLogicalTarget(jDef.id, clampedDeg);
+          const obj = this.loadedJoints[jDef.id];
+          if (obj) obj.rotation[jDef.axis as 'x' | 'y' | 'z'] = toRad(clampedDeg);
+        }
+      }
+    }
+  }
+
+  private evaluateConstraintTargetAngle(targetId: string, overrideJointId?: string, overrideDeg?: number): number {
+    const cleanTargetId = targetId.endsWith('_joint') ? targetId : `${targetId}_joint`;
+    if (overrideJointId && overrideJointId === cleanTargetId && overrideDeg !== undefined) {
+      return overrideDeg;
+    }
+    const store = useViewerStore.getState();
+    if (store.logicalTargets[cleanTargetId] !== undefined) {
+      return store.logicalTargets[cleanTargetId];
+    }
+    const obj = this.loadedJoints[cleanTargetId];
+    const jDef = this.JOINT_CONFIG.find(j => j.id === cleanTargetId);
+    if (obj && jDef) {
+      return toDeg(obj.rotation[jDef.axis as 'x' | 'y' | 'z']);
+    }
+    return 0;
+  }
+
+  private mapPiecewiseClamped(val: number, src: (number | string)[], dst: (number | string)[]): number {
+    const numSrc = src.map(Number);
+    const numDst = dst.map(Number);
+    const len = Math.min(numSrc.length, numDst.length);
+    if (len === 0) return val;
+    if (len === 1) return numDst[0];
+
+    if (val <= numSrc[0]) return numDst[0];
+    if (val >= numSrc[len - 1]) return numDst[len - 1];
+
+    for (let i = 0; i < len - 1; i++) {
+      const s0 = numSrc[i], s1 = numSrc[i + 1];
+      const d0 = numDst[i], d1 = numDst[i + 1];
+      if (val >= s0 && val <= s1) {
+        if (Math.abs(s1 - s0) < 1e-6) return d0;
+        const t = (val - s0) / (s1 - s0);
+        return d0 + (d1 - d0) * t;
+      }
+    }
+    return numDst[len - 1];
+  }
+
+  public getDynamicLimits(config: JointConfig, overrideJointId?: string, overrideDeg?: number): [number, number] | null {
+    if (!config.limits) return null;
+    const baseMin = Number(config.limits[0]);
+    const baseMax = Number(config.limits[1]);
+    let effectiveMin = baseMin;
+    let effectiveMax = baseMax;
+
+    const anyConf = config as any;
+    const rules = Array.isArray(anyConf.constraints) && anyConf.constraints.length > 0
+      ? anyConf.constraints
+      : (config.constraint ? [config.constraint] : []);
+
+    for (const rule of rules) {
+      if (!rule || !rule.target) continue;
+      const targetVal = this.evaluateConstraintTargetAngle(rule.target, overrideJointId, overrideDeg);
+      if (rule.minRef && Array.isArray(rule.minRef.src) && Array.isArray(rule.minRef.dst)) {
+        const candidateMin = this.mapPiecewiseClamped(targetVal, rule.minRef.src, rule.minRef.dst);
+        effectiveMin = Math.max(effectiveMin, candidateMin);
+      }
+      if (rule.maxRef && Array.isArray(rule.maxRef.src) && Array.isArray(rule.maxRef.dst)) {
+        const candidateMax = this.mapPiecewiseClamped(targetVal, rule.maxRef.src, rule.maxRef.dst);
+        effectiveMax = Math.min(effectiveMax, candidateMax);
+      }
+    }
+
+    if (effectiveMin > effectiveMax) {
+      const mid = (effectiveMin + effectiveMax) * 0.5;
+      return [mid, mid];
+    }
+    return [Math.max(baseMin, effectiveMin), Math.min(baseMax, effectiveMax)];
+  }
+
+  public setJointRingFeedbackColor(jointId: string, type: 'normal' | 'limit' | 'collision') {
+    const ring = this.jointRings[jointId];
+    if (!ring || !ring.material) return;
+    const colConf = this.configUrlParams?.visuals?.collision || DEFAULT_COLLISION_CONFIG;
+    const mat = ring.material as THREE.MeshBasicMaterial;
+
+    if (type === 'collision') {
+      mat.color.set(colConf.collisionStopColor || '#ff3b30');
+    } else if (type === 'limit') {
+      mat.color.set(colConf.limitReachColor || '#ff9f0a');
+    } else {
+      const normalColor = new THREE.Color(this.configUrlParams?.visuals?.joint_rings?.color || '#00e600');
+      normalColor.multiplyScalar(1.8);
+      mat.color.copy(normalColor);
+    }
+  }
+
+  public initJointTelemetry() {
+    this.jointTelemetry = {};
+    for (const jDef of this.JOINT_CONFIG) {
+      const deg = roundDeg(useViewerStore.getState().logicalTargets[jDef.id] ?? 0);
+      const baseLimits: [number, number] | null = jDef.limits
+        ? [roundDeg(Number(jDef.limits[0])), roundDeg(Number(jDef.limits[1]))]
+        : null;
+      const dyn = this.getDynamicLimits(jDef);
+      const dynamicLimits: [number, number] | null = dyn
+        ? [roundDeg(dyn[0]), roundDeg(dyn[1])]
+        : null;
+
+      this.jointTelemetry[jDef.id] = {
+        id: jDef.id,
+        label: jDef.label || jDef.id,
+        axis: jDef.axis as 'x' | 'y' | 'z',
+        currentDeg: deg,
+        targetDeg: deg,
+        baseLimits,
+        dynamicLimits,
+        recordedMin: deg,
+        recordedMax: deg,
+        isLimitReached: false,
+        isColliding: false,
+        collidingWith: null
+      };
+    }
+    this.publishTelemetryToStore();
+  }
+
+  public syncAllJointTelemetry(activeJointId?: string, activeLimitReached = false, hitPair: [string, string] | null = null) {
+    for (const jDef of this.JOINT_CONFIG) {
+      const tele = this.jointTelemetry[jDef.id];
+      if (!tele) continue;
+      const targetDeg = roundDeg(useViewerStore.getState().logicalTargets[jDef.id] ?? 0);
+      const dyn = this.getDynamicLimits(jDef);
+      tele.targetDeg = targetDeg;
+      tele.currentDeg = targetDeg;
+      tele.dynamicLimits = dyn ? [roundDeg(dyn[0]), roundDeg(dyn[1])] : null;
+      if (targetDeg < tele.recordedMin) tele.recordedMin = targetDeg;
+      if (targetDeg > tele.recordedMax) tele.recordedMax = targetDeg;
+
+      if (jDef.id === activeJointId) {
+        tele.isLimitReached = activeLimitReached;
+        tele.isColliding = Boolean(hitPair);
+        tele.collidingWith = hitPair
+          ? (hitPair[0] === jDef.id ? hitPair[1].replace('_joint', '') : hitPair[0].replace('_joint', ''))
+          : null;
+      } else if (dyn) {
+        tele.isLimitReached = targetDeg <= dyn[0] + 0.05 || targetDeg >= dyn[1] - 0.05;
+        tele.isColliding = false;
+        tele.collidingWith = null;
+      }
+    }
+    this.publishTelemetryToStore();
+  }
+
+  private publishTelemetryToStore() {
+    if (typeof window !== 'undefined') {
+      (window as any).__jointTelemetry = this.jointTelemetry;
+      (window as any).__lastCollisionPair = this.lastCollisionPair;
+    }
+    useViewerStore.getState().setJointTelemetry({ ...this.jointTelemetry });
+    useViewerStore.getState().setCollisionPair(this.lastCollisionPair);
+  }
+
   // ============== INTERACTIONS ==============
 
   private setRingFade(id: string, targetOpacity: number) {
@@ -926,25 +1955,6 @@ class ThreeViewerEngine {
     };
   }
 
-  public getDynamicLimits(config: JointConfig): [number, number] | null {
-    if (!config.limits) return null;
-    let curMin = config.limits[0];
-    let curMax = config.limits[1];
-
-    const logicalTargets = useViewerStore.getState().logicalTargets;
-
-    if (config.constraint && config.constraint.target) {
-      const targetConfig = this.JOINT_CONFIG.find(j => j.id === config.constraint!.target);
-      if (targetConfig) {
-        const targetVal = logicalTargets[targetConfig.id] ?? 0;
-        const c = config.constraint;
-        if (c.minRef) curMin = this.mapRangeClamped(targetVal, c.minRef.src[0], c.minRef.src[1], c.minRef.dst[0], c.minRef.dst[1]);
-        if (c.maxRef) curMax = this.mapRangeClamped(targetVal, c.maxRef.src[0], c.maxRef.src[1], c.maxRef.dst[0], c.maxRef.dst[1]);
-      }
-    }
-    return [Math.max(config.limits[0], curMin), Math.min(config.limits[1], curMax)];
-  }
-
   private applyContinuousRotation() {
     if (!this.activePress.id) return;
 
@@ -953,31 +1963,108 @@ class ThreeViewerEngine {
     const obj = this.loadedJoints[id];
     if (!obj || !config) return;
 
-    let currentDeg = useViewerStore.getState().logicalTargets[id] ?? THREE.MathUtils.radToDeg(obj.rotation[config.axis as 'x' | 'y' | 'z']);
-    let nextDeg = currentDeg + this.activePress.delta;
+    const delta = this.activePress.delta;
+    const currentTargetDeg = useViewerStore.getState().logicalTargets[id] !== undefined
+      ? useViewerStore.getState().logicalTargets[id]
+      : toDeg(obj.rotation[config.axis as 'x' | 'y' | 'z']);
+    let nextDeg = currentTargetDeg + delta;
 
-    const limits = this.getDynamicLimits(config);
-    if (limits) {
-      const [min, max] = limits;
-      const constrainedDeg = Math.max(min, Math.min(max, nextDeg));
+    // 2축(upper)과 3축(arm_frame) 상호 연동 파트 식별
+    const isCoupledPitch = id === 'upper_joint' || id === 'arm_frame_joint';
+    const depJointId = isCoupledPitch
+      ? (id === 'upper_joint' ? 'arm_frame_joint' : 'upper_joint')
+      : null;
+    const depDef = depJointId ? this.JOINT_CONFIG.find(j => j.id === depJointId) : null;
+    const curDepDeg = depJointId ? (useViewerStore.getState().logicalTargets[depJointId] ?? 0) : 0;
 
-      if (constrainedDeg !== nextDeg) {
-        if (!this.activePress.limitHit) {
-          triggerHaptic([50, 50, 50]);
-          useViewerStore.getState().setActivePress(id, this.activePress.delta, true);
-        }
-      } else {
-        if (this.activePress.limitHit) {
-          useViewerStore.getState().resetActivePressLimitHit();
-        }
-      }
-      nextDeg = constrainedDeg;
+    // [1] JSON limits 클램핑
+    const dynamicLimits = this.getDynamicLimits(config);
+    let isLimitReached = false;
+    if (dynamicLimits && !this.isCalibrationBypass) {
+      const [min, max] = dynamicLimits;
+      if (nextDeg <= min) { nextDeg = min; isLimitReached = true; }
+      if (nextDeg >= max) { nextDeg = max; isLimitReached = true; }
     }
 
-    useViewerStore.getState().setLogicalTarget(id, nextDeg);
-    obj.rotation[config.axis as 'x' | 'y' | 'z'] = THREE.MathUtils.degToRad(nextDeg);
+    // [2] 선행 충돌 회피 솔버 (스위프 + 이진탐색 + 안전마진)
+    let hitPair: [string, string] | null = null;
+    let nextDepDeg = curDepDeg;
+
+    if (isCoupledPitch && depDef && !this.isCalibrationBypass) {
+      const computeDep = (primaryDeg: number): number => {
+        const depLimits = this.getDynamicLimits(depDef, id, primaryDeg);
+        let dep = curDepDeg;
+        if (depLimits) {
+          if (curDepDeg < depLimits[0]) dep = depLimits[0];
+          else if (curDepDeg > depLimits[1]) dep = depLimits[1];
+        }
+        return dep;
+      };
+
+      const moveRes = this.solveCollisionFreeMove(
+        id,
+        currentTargetDeg,
+        nextDeg,
+        depJointId,
+        curDepDeg,
+        computeDep
+      );
+      nextDeg = moveRes.safeDeg;
+      nextDepDeg = moveRes.safeDepDeg;
+      hitPair = moveRes.hitPair;
+
+      useViewerStore.getState().setLogicalTarget(id, nextDeg);
+      useViewerStore.getState().setLogicalTarget(depJointId!, nextDepDeg);
+      obj.rotation[config.axis as 'x' | 'y' | 'z'] = toRad(nextDeg);
+      const depObj = this.loadedJoints[depJointId!];
+      if (depObj && depDef) {
+        depObj.rotation[depDef.axis as 'x' | 'y' | 'z'] = toRad(nextDepDeg);
+      }
+    } else {
+      const moveRes = this.solveCollisionFreeMove(
+        id,
+        currentTargetDeg,
+        nextDeg,
+        null,
+        0,
+        () => 0
+      );
+      nextDeg = moveRes.safeDeg;
+      hitPair = moveRes.hitPair;
+
+      useViewerStore.getState().setLogicalTarget(id, nextDeg);
+      obj.rotation[config.axis as 'x' | 'y' | 'z'] = toRad(nextDeg);
+
+      if (!this.isCalibrationBypass) {
+        this.enforceDependentJointLimits(id);
+      }
+    }
+
+    this.lastCollisionPair = hitPair;
+
+    // 햅틱 및 피드백 링 처리
+    if (hitPair) {
+      if (!this.activePress.limitHit) {
+        triggerHaptic([70, 50, 70]);
+        useViewerStore.getState().setActivePress(id, delta, true);
+      }
+      this.setJointRingFeedbackColor(id, 'collision');
+    } else if (isLimitReached) {
+      if (!this.activePress.limitHit) {
+        triggerHaptic([50, 50, 50]);
+        useViewerStore.getState().setActivePress(id, delta, true);
+      }
+      this.setJointRingFeedbackColor(id, 'limit');
+    } else {
+      if (this.activePress.limitHit) {
+        useViewerStore.getState().resetActivePressLimitHit();
+      }
+      this.setJointRingFeedbackColor(id, 'normal');
+    }
 
     if (this.jointAnimations[id]) delete this.jointAnimations[id];
+
+    this.syncAllJointTelemetry(id, isLimitReached, hitPair);
   }
 
   private updateRingFades() {
@@ -1063,10 +2150,12 @@ class ThreeViewerEngine {
         duration: 2000,
         showRing: false
       };
+      this.setJointRingFeedbackColor(config.id, 'normal');
       if (this.jointRings[config.id] && !this.configUrlParams?.visuals.debug) {
         this.jointRings[config.id].visible = false;
       }
     });
+    this.syncAllJointTelemetry();
   }
 
   public handleOrientation(e: DeviceOrientationEvent) {
@@ -1166,6 +2255,11 @@ class ThreeViewerEngine {
       window.removeEventListener('devicemotion', this.handleMotionBound);
     }
     this.clearDynamicHoses();
+    Object.values(this.partColliders).forEach(c => c.dispose());
+    this.partColliders = {};
+    this.activeCollisionPairs = [];
+    this.pairMaskedTrianglesA.clear();
+    this.pairMaskedTrianglesB.clear();
     this.currentModelRoot = null;
   }
 }

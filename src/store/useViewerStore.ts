@@ -12,6 +12,21 @@ export interface JointConfig {
   };
 }
 
+export interface JointTelemetry {
+  id: string;
+  label: string;
+  axis: 'x' | 'y' | 'z';
+  currentDeg: number;
+  targetDeg: number;
+  baseLimits: [number, number] | null;
+  dynamicLimits: [number, number] | null;
+  recordedMin: number;
+  recordedMax: number;
+  isLimitReached: boolean;
+  isColliding: boolean;
+  collidingWith: string | null;
+}
+
 export interface ViewerState {
   // App states
   isStarted: boolean;
@@ -36,6 +51,8 @@ export interface ViewerState {
   logicalTargets: Record<string, number>;
   activePress: { id: string | null; delta: number; limitHit: boolean };
   showHelp: boolean;
+  jointTelemetry: Record<string, JointTelemetry>;
+  lastCollisionPair: [string, string] | null;
   
   // Engine actions
   setStarted: (started: boolean) => void;
@@ -55,6 +72,8 @@ export interface ViewerState {
   setLogicalTarget: (id: string, targetDeg: number) => void;
   setActivePress: (id: string | null, delta: number, limitHit?: boolean) => void;
   resetActivePressLimitHit: () => void;
+  setJointTelemetry: (telemetry: Record<string, JointTelemetry>) => void;
+  setCollisionPair: (pair: [string, string] | null) => void;
 }
 
 export const useViewerStore = create<ViewerState>((set, get) => ({
@@ -77,6 +96,8 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
   joints: [],
   logicalTargets: {},
   activePress: { id: null, delta: 0, limitHit: false },
+  jointTelemetry: {},
+  lastCollisionPair: null,
 
   showHelp: true,
 
@@ -125,4 +146,6 @@ export const useViewerStore = create<ViewerState>((set, get) => ({
     set((state) => ({
       activePress: { ...state.activePress, limitHit: false },
     })),
+  setJointTelemetry: (telemetry) => set({ jointTelemetry: telemetry }),
+  setCollisionPair: (pair) => set({ lastCollisionPair: pair }),
 }));
