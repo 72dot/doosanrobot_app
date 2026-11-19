@@ -720,9 +720,10 @@ class ThreeViewerEngine {
     this.camera.position.set(0, 0.5, 1.5);
     this.camera.lookAt(0, 0, 0);
 
+    const dpr = Math.min(window.devicePixelRatio, 2);
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: false });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(window.devicePixelRatio);
+    this.renderer.setPixelRatio(dpr);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.0;
@@ -730,17 +731,23 @@ class ThreeViewerEngine {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const renderScene = new RenderPass(this.scene, this.camera);
-    // 은은하고 선명한 그린 네온 글로우 유지를 위한 Bloom 튜닝
-    const bloomParams = { strength: 0.18, radius: 0.15, threshold: 1.05 };
+    // kiosk와 동일하게 threshold: 1.15로 설정하여 바디 표면의 불필요한 블룸 번짐을 방지하고 선명한 하이라이트 유지
+    const bloomParams = { strength: 0.18, radius: 0.15, threshold: 1.15 };
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), bloomParams.strength, bloomParams.radius, bloomParams.threshold);
     const outputPass = new OutputPass();
 
-    // 포스트프로세싱 멀티샘플링 최적화: multisampling(samples: 2) 적용으로 고해상도 화면에서의 GPU 메모리 대역폭 및 필레이트 부하 완화
-    const renderTarget = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
-      type: THREE.HalfFloatType,
-      samples: 2
-    });
+    // 물리 픽셀 크기(DPR 반영) 및 최고 품질 4x MSAA 안티앨리어싱 적용
+    const renderTarget = new THREE.WebGLRenderTarget(
+      window.innerWidth * dpr,
+      window.innerHeight * dpr,
+      {
+        type: THREE.HalfFloatType,
+        samples: 4
+      }
+    );
     this.composer = new EffectComposer(this.renderer, renderTarget);
+    this.composer.setPixelRatio(dpr);
+    this.composer.setSize(window.innerWidth, window.innerHeight);
     this.composer.addPass(renderScene);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(outputPass);
@@ -871,9 +878,12 @@ class ThreeViewerEngine {
 
   private handleResize() {
     if (!this.camera || !this.renderer || !this.composer) return;
+    const dpr = Math.min(window.devicePixelRatio, 2);
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.composer.setPixelRatio(dpr);
     this.composer.setSize(window.innerWidth, window.innerHeight);
   }
 
