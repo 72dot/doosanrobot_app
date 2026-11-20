@@ -826,17 +826,17 @@ class ThreeViewerEngine {
           cb(p);
           await new Promise(r => setTimeout(r, 60));
         }
-      }, () => "9.4MB");
+      });
 
       // 2. Environment (envmap.hdr 환경맵 로딩)
       await this.runLoadingStep("Environment", envTargetPct, async (cb) => {
         await this.loadEnvironmentAssets(cb);
-      }, () => this.envLoadedSizeText || "1.5MB");
+      });
 
       // 3. Robot Parts (로봇 3D 모델 부품 로딩)
       await this.runLoadingStep("Robot Parts", 100, async (cb) => {
         await this.loadRobotModel(cb);
-      }, () => this.modelLoadedSizeText || "OK");
+      });
 
       // 로딩 완료 후 잠시 대기
       await new Promise(r => setTimeout(r, 600));
