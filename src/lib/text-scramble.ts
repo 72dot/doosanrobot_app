@@ -8,7 +8,7 @@ export class TextScramble {
 
   constructor(el: HTMLElement) {
     this.el = el;
-    this.chars = '!<>\\/[]{}*^?#=+~0123456789';
+    this.chars = '!<>-_\\/[]{}—=+*^?#________';
     this.queue = [];
     this.update = this.update.bind(this);
   }
