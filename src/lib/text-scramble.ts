@@ -8,7 +8,7 @@ export class TextScramble {
 
   constructor(el: HTMLElement) {
     this.el = el;
-    this.chars = '!<>-_\\/[]{}—=+*^?#________';
+    this.chars = '!<>\\/[]{}*^?#=+~0123456789';
     this.queue = [];
     this.update = this.update.bind(this);
   }
@@ -95,7 +95,7 @@ export class CanvasTextScramble {
 
   constructor(redrawCallback: (data: any[]) => void, initialText: string) {
     this.redraw = redrawCallback;
-    this.chars = '!<>-_\\/[]{}—=+*^?#________';
+    this.chars = '!<>\\/[]{}*^?#=+~0123456789';
     this.queue = [];
     this.update = this.update.bind(this);
     this.currentData = (initialText || '').split('').map((char) => ({ char, isScrambled: false }));
