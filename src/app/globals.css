@@ -13,11 +13,11 @@
 
 :root {
   /* Tailwind v4 Config */
-  --color-color1: #00a141;
-  --color-color2: #00ff24;
-  --color-color3: #ffffff;
-  --color-color4: #999;
-  --color-color5: #ccfdd1;
+  --color-color1: var(--color1);
+  --color-color2: var(--color2);
+  --color-color3: var(--color3);
+  --color-color4: var(--color4);
+  --color-color5: var(--color5);
   --font-hyundai: "HYUNDAI", sans-serif;
   /* Standard CSS Variables */
   --color1: #00a141;
@@ -55,13 +55,14 @@ canvas:not(.hidden) {
 
 /* Preloader Animations */
 .ticker-window {
-  height: 1em;
+  height: 1.25em;
   width: 0.6em;
   overflow: hidden;
   position: relative;
   text-align: right;
   transition: opacity 0.2s;
-  mask-image: linear-gradient(to bottom, transparent 0%, black 10%, black 90%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%);
 }
 
 .ticker-strip {
@@ -69,7 +70,7 @@ canvas:not(.hidden) {
   padding: 0;
   list-style: none;
   position: absolute;
-  top: 0;
+  top: 0.125em;
   left: 0;
   width: 100%;
   transition: transform 0.25s cubic-bezier(0.87, 0, 0.13, 1);
