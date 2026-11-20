@@ -12,9 +12,22 @@ export default function Controls() {
   const handlePress = (e: React.MouseEvent | React.TouchEvent, id: string, delta: number, disabled: boolean) => {
     e.preventDefault();
     if (disabled) {
-      triggerHaptic(50);
+      // 한계(LIMIT) 도달 상태에서 조작 시 한계 경고 진동
+      triggerHaptic([60, 40, 60]);
       return;
     }
+
+    // 다음 이동 방향으로의 충돌(COLLISION) 여부 사전 검사
+    const curVal = logicalTargets[id] ?? 0;
+    const hitPair = threeEngine.checkLookAheadCollision(id, curVal + delta * 2.0);
+    if (hitPair) {
+      // 충돌(COLLISION) 상황에서 조작 시 충돌 경고 진동
+      triggerHaptic([80, 50, 80]);
+      return;
+    }
+
+    // 정상 터치 시작 시 가벼운 햅틱 (Android User Activation 활성화 유지)
+    triggerHaptic(25);
     useViewerStore.getState().resetActivePressLimitHit();
     threeEngine.startMoving(id, delta);
   };
@@ -48,7 +61,7 @@ export default function Controls() {
             </div>
             <div className="control-group flex gap-0 rounded-[10px] border border-white/30 shadow-[0_8px_32px_rgba(0,0,0,0.1),_inset_0_1px_0_rgba(255,255,255,0.5)] bg-gradient-to-br from-[rgba(255,240,235,0.3)] via-[rgba(255,255,255,0.2)] to-[rgba(245,235,255,0.3)] backdrop-blur-[10px] backdrop-saturate-[1.2]">
               <div 
-                className={`ctrl-btn w-[30px] h-[30px] text-[var(--color1)] text-[1.2rem] cursor-pointer flex justify-center items-center transition-opacity transition-colors border-r border-[#eee] ${minusDisabled ? 'opacity-30 pointer-events-none' : ''}`}
+                className={`ctrl-btn w-[30px] h-[30px] text-[var(--color1)] text-[1.2rem] cursor-pointer flex justify-center items-center transition-opacity transition-colors border-r border-[#eee] ${minusDisabled ? 'opacity-30 cursor-not-allowed' : ''}`}
                 onMouseDown={(e) => handlePress(e, joint.id, -1, minusDisabled)}
                 onMouseUp={(e) => handleRelease(e, joint.id)}
                 onMouseLeave={(e) => handleRelease(e, joint.id)}
@@ -59,7 +72,7 @@ export default function Controls() {
                 <span className="material-symbols-outlined text-[var(--color4)] mt-[-3px]">rotate_right</span>
               </div>
               <div 
-                className={`ctrl-btn w-[30px] h-[30px] text-[var(--color1)] text-[1.2rem] cursor-pointer flex justify-center items-center transition-opacity transition-colors border-l border-[#f0f0f0] ${plusDisabled ? 'opacity-30 pointer-events-none' : ''}`}
+                className={`ctrl-btn w-[30px] h-[30px] text-[var(--color1)] text-[1.2rem] cursor-pointer flex justify-center items-center transition-opacity transition-colors border-l border-[#f0f0f0] ${plusDisabled ? 'opacity-30 cursor-not-allowed' : ''}`}
                 onMouseDown={(e) => handlePress(e, joint.id, 1, plusDisabled)}
                 onMouseUp={(e) => handleRelease(e, joint.id)}
                 onMouseLeave={(e) => handleRelease(e, joint.id)}

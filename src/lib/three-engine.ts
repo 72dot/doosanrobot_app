@@ -648,6 +648,8 @@ class ThreeViewerEngine {
   // 동적 케이블(Hose) 관리 프로퍼티
   private dynamicHoses: HighPerfDynamicHose[] = [];
   private currentModelRoot: THREE.Object3D | null = null;
+  private modelLoadedSizeText: string = "OK";
+  private envLoadedSizeText: string = "1.5MB";
 
   // 물리 충돌(BVH) 및 텔레메트리 프로퍼티
   public jointTelemetry: Record<string, JointTelemetry> = {};
@@ -796,12 +798,45 @@ class ThreeViewerEngine {
       useViewerStore.getState().setLoadingPercent(0);
       useViewerStore.getState().setIsLoadingVisible(true);
 
-      await this.runLoadingStep("Joint Config", 30, async () => {
-        await this.loadJointConfig();
-      });
-      await this.runLoadingStep("3D Assets", 100, async (cb) => {
-        await this.loadEnvironmentAndModel(cb);
-      });
+      // 관절 설정(JSON)은 용량이 작으므로 로딩바 표시에서 제외하고 선행 비동기 로드
+      await this.loadJointConfig();
+
+      // 파일 실제 용량(Content-Length) 비례 동적 구간 및 MB 실측치 산정
+      const envUrl = `${this.configUrlParams?.envPath || '/textures/'}${this.configUrlParams?.envFile || 'envmap.hdr'}`;
+      const modelUrl = `${this.configUrlParams?.modelPath || '/models/'}${this.configUrlParams?.modelFile || 'empty.glb'}`;
+
+      const coreBytes = 9.4 * 1024 * 1024; // 9.4MB
+      const [envBytes, modelBytes] = await Promise.all([
+        this.getFileSize(envUrl, 1.5 * 1024 * 1024),
+        this.getFileSize(modelUrl, 2.5 * 1024 * 1024)
+      ]);
+
+      this.envLoadedSizeText = `${(envBytes / (1024 * 1024)).toFixed(1)}MB`;
+      this.modelLoadedSizeText = `${(modelBytes / (1024 * 1024)).toFixed(1)}MB`;
+
+      const totalBytes = coreBytes + envBytes + modelBytes;
+      // Core Engine 목표 누적 % (최소 20%, 최대 70%)
+      const coreTargetPct = Math.min(70, Math.max(20, Math.round((coreBytes / totalBytes) * 100)));
+      // Environment 목표 누적 % (최소 coreTargetPct + 8%, 최대 88%)
+      const envTargetPct = Math.min(88, Math.max(coreTargetPct + 8, Math.round(((coreBytes + envBytes) / totalBytes) * 100)));
+
+      // 1. Core Engine (MediaPipe + Three.js 등 주요 엔진 로딩)
+      await this.runLoadingStep("Core Engine", coreTargetPct, async (cb) => {
+        for (let p = 15; p <= 100; p += 25) {
+          cb(p);
+          await new Promise(r => setTimeout(r, 60));
+        }
+      }, () => "9.4MB");
+
+      // 2. Environment (envmap.hdr 환경맵 로딩)
+      await this.runLoadingStep("Environment", envTargetPct, async (cb) => {
+        await this.loadEnvironmentAssets(cb);
+      }, () => this.envLoadedSizeText || "1.5MB");
+
+      // 3. Robot Parts (로봇 3D 모델 부품 로딩)
+      await this.runLoadingStep("Robot Parts", 100, async (cb) => {
+        await this.loadRobotModel(cb);
+      }, () => this.modelLoadedSizeText || "OK");
 
       // 로딩 완료 후 잠시 대기
       await new Promise(r => setTimeout(r, 600));
@@ -1144,132 +1179,176 @@ class ThreeViewerEngine {
     this.dynamicHoses = [];
   }
 
-  private loadEnvironmentAndModel(cb?: (p: number) => void): Promise<void> {
+  private async getFileSize(url: string, defaultBytes: number): Promise<number> {
+    try {
+      const res = await fetch(url, { method: 'HEAD' });
+      const len = res.headers.get('content-length');
+      if (len) {
+        const bytes = parseInt(len, 10);
+        if (!isNaN(bytes) && bytes > 0) return bytes;
+      }
+    } catch {
+      // Ignore head request error in case of strict CORS or network limits
+    }
+    return defaultBytes;
+  }
+
+  private loadEnvironmentAssets(cb?: (p: number) => void): Promise<void> {
+    return new Promise((resolve) => {
+      if (!this.configUrlParams || !this.scene) return resolve();
+      new HDRLoader()
+        .setPath(this.configUrlParams.envPath)
+        .load(
+          this.configUrlParams.envFile,
+          env => {
+            env.mapping = THREE.EquirectangularReflectionMapping;
+            this.scene!.environment = env;
+            // 환경광(IBL) 과다로 인해 섀도우가 씻겨나가지 않도록 강도 제어 (기본 1.0 → 0.3)
+            (this.scene as any).environmentIntensity = 0.3;
+            if (cb) cb(100);
+            resolve();
+          },
+          xhr => {
+            if (xhr.total > 0) {
+              this.envLoadedSizeText = `${(xhr.total / (1024 * 1024)).toFixed(1)}MB`;
+              if (cb) cb(Math.round((xhr.loaded / xhr.total) * 100));
+            } else if (xhr.loaded > 0) {
+              this.envLoadedSizeText = `${(xhr.loaded / (1024 * 1024)).toFixed(1)}MB`;
+            }
+          },
+          err => {
+            console.error('Environment HDR Load Error:', err);
+            resolve();
+          }
+        );
+    });
+  }
+
+  private loadRobotModel(cb?: (p: number) => void): Promise<void> {
     return new Promise((resolveMain, rejectMain) => {
       if (!this.configUrlParams || !this.scene) return resolveMain();
-      new HDRLoader().setPath(this.configUrlParams.envPath).load(this.configUrlParams.envFile, env => {
-        env.mapping = THREE.EquirectangularReflectionMapping;
-        this.scene!.environment = env;
-        // 환경광(IBL) 과다로 인해 섀도우가 씻겨나가지 않도록 강도 제어 (기본 1.0 → 0.3)
-        (this.scene as any).environmentIntensity = 0.3;
-        if (cb) cb(20);
-        const attemptLoad = (fileToLoad: string, isFallback: boolean) => {
-          new GLTFLoader()
-            .setPath(this.configUrlParams!.modelPath)
-            .setDRACOLoader(getDracoLoader())
-            .load(fileToLoad, gltf => {
-            if (isFallback) {
-              useViewerStore.getState().setModelInfo('empty.glb', 'EMPTY');
-              this.configUrlParams!.targetTitle = 'EMPTY';
+
+      const attemptLoad = (fileToLoad: string, isFallback: boolean) => {
+        new GLTFLoader()
+          .setPath(this.configUrlParams!.modelPath)
+          .setDRACOLoader(getDracoLoader())
+          .load(fileToLoad, gltf => {
+          if (isFallback) {
+            useViewerStore.getState().setModelInfo('empty.glb', 'EMPTY');
+            this.configUrlParams!.targetTitle = 'EMPTY';
+          }
+          const model = gltf.scene;
+          if (gltf.animations && gltf.animations.length > 0) {
+            this.mixer = new THREE.AnimationMixer(model);
+            gltf.animations.forEach((clip) => this.mixer!.clipAction(clip).play());
+          }
+          const box = new THREE.Box3().setFromObject(model);
+          const center = box.getCenter(new THREE.Vector3());
+          const size = box.getSize(new THREE.Vector3());
+
+          this.baseScale = 0.5 / Math.max(size.x, size.y, size.z);
+          model.scale.setScalar(this.baseScale);
+
+          const targetY = (box.min.y + size.y * 0.5) * this.baseScale;
+          model.position.set(-center.x * this.baseScale, -targetY, -center.z * this.baseScale);
+
+          model.updateMatrixWorld(true);
+          const visuals = this.configUrlParams!.visuals || {};
+
+          if (visuals.base_plate && visuals.base_plate.target) {
+            const baseJoint = model.getObjectByName(visuals.base_plate.target);
+            if (baseJoint) {
+              const basePos = new THREE.Vector3();
+              baseJoint.getWorldPosition(basePos);
+              model.position.x -= basePos.x;
+              model.position.z -= basePos.z;
             }
-            const model = gltf.scene;
-            if (gltf.animations && gltf.animations.length > 0) {
-              this.mixer = new THREE.AnimationMixer(model);
-              gltf.animations.forEach((clip) => this.mixer!.clipAction(clip).play());
+          }
+
+          if (visuals.base_plate && visuals.base_plate.enabled) {
+            let targetObj: THREE.Object3D = model;
+            const pConf = visuals.base_plate;
+            if (pConf.target) {
+              const found = model.getObjectByName(pConf.target);
+              if (found) targetObj = found;
             }
-            const box = new THREE.Box3().setFromObject(model);
-            const center = box.getCenter(new THREE.Vector3());
-            const size = box.getSize(new THREE.Vector3());
+            this.createBaseGradient(targetObj, pConf);
+          }
 
-            this.baseScale = 0.5 / Math.max(size.x, size.y, size.z);
-            model.scale.setScalar(this.baseScale);
-
-            const targetY = (box.min.y + size.y * 0.5) * this.baseScale;
-            model.position.set(-center.x * this.baseScale, -targetY, -center.z * this.baseScale);
-
-            model.updateMatrixWorld(true);
-            const visuals = this.configUrlParams!.visuals || {};
-
-            if (visuals.base_plate && visuals.base_plate.target) {
-              const baseJoint = model.getObjectByName(visuals.base_plate.target);
-              if (baseJoint) {
-                const basePos = new THREE.Vector3();
-                baseJoint.getWorldPosition(basePos);
-                model.position.x -= basePos.x;
-                model.position.z -= basePos.z;
-              }
-            }
-
-            if (visuals.base_plate && visuals.base_plate.enabled) {
-              let targetObj: THREE.Object3D = model;
-              const pConf = visuals.base_plate;
-              if (pConf.target) {
-                const found = model.getObjectByName(pConf.target);
-                if (found) targetObj = found;
-              }
-              this.createBaseGradient(targetObj, pConf);
-            }
-
-            this.JOINT_CONFIG.forEach(config => {
-              const foundObj = model.getObjectByName(config.id);
-              if (foundObj) {
-                foundObj.rotation.order = 'ZYX';
-                this.loadedJoints[config.id] = foundObj;
-                useViewerStore.getState().setLogicalTarget(config.id, THREE.MathUtils.radToDeg(foundObj.rotation[config.axis as 'x' | 'y' | 'z']));
-                this.createJointRing(foundObj, config.id, visuals.joint_rings);
-              }
-            });
-
-            model.traverse(m => {
-              if ((m as THREE.Mesh).isMesh) {
-                const mesh = m as THREE.Mesh;
-                if (mesh.material) mesh.material = (mesh.material as THREE.Material).clone();
-                const mat = mesh.material as any;
-                if (mesh.geometry.type === 'TorusGeometry' || mat.type === 'ShaderMaterial' || mat.wireframe) {
-                  mesh.castShadow = false; mesh.receiveShadow = false;
-                } else {
-                  mesh.castShadow = true; mesh.receiveShadow = true;
-                  if (mat.isMeshStandardMaterial || mat.isMeshPhysicalMaterial) {
-                    const matName = (mat.name || '').toLowerCase();
-                    const nodeName = (mesh.name || '').toLowerCase();
-                    const isMetal = matName.includes('metal') || matName.includes('steel') || matName.includes('chrome') || matName.includes('joint') || nodeName.includes('shaft') || nodeName.includes('bolt');
-                    if (isMetal) {
-                      mat.metalness = 0.85;
-                      mat.roughness = 0.25;
-                    } else {
-                      mat.metalness = 0.05;
-                      mat.roughness = 0.55;
-                    }
-                    mat.envMapIntensity = 0.6;
-                    mat.needsUpdate = true;
-                  }
-                }
-              }
-            });
-
-            this.currentModelRoot = model;
-            this.modelGroup!.add(model);
-            model.updateMatrixWorld(true);
-
-            // 고정 케이블 PBR 세팅 완료 후 동적 케이블(hose1 ~ hoseN) 초기화
-            if (visuals.cables && visuals.cables.enabled) {
-              this.initDynamicHoses(model, visuals.cables);
-            }
-
-            // 물리 충돌(BVH) 콜라이더 및 관절 텔레메트리 초기화
-            this.initPartCollisionColliders(model);
-            this.initJointTelemetry();
-
-            if (cb) cb(100);
-            resolveMain();
-          }, (xhr) => {
-            if (cb) {
-              const modelP = xhr.total > 0 ? (xhr.loaded / xhr.total) * 100 : 50;
-              cb(20 + modelP * 0.8);
-            }
-          }, (error) => {
-            if (!isFallback) {
-              console.warn('Target model not found, falling back to EMPTY model...', error);
-              attemptLoad('empty.glb', true);
-            } else {
-              console.error('Model Error:', error);
-              useViewerStore.getState().setLoading(true, "Model Load Error");
-              rejectMain(error);
+          this.JOINT_CONFIG.forEach(config => {
+            const foundObj = model.getObjectByName(config.id);
+            if (foundObj) {
+              foundObj.rotation.order = 'ZYX';
+              this.loadedJoints[config.id] = foundObj;
+              useViewerStore.getState().setLogicalTarget(config.id, THREE.MathUtils.radToDeg(foundObj.rotation[config.axis as 'x' | 'y' | 'z']));
+              this.createJointRing(foundObj, config.id, visuals.joint_rings);
             }
           });
-        };
-        attemptLoad(this.configUrlParams!.modelFile, false);
-      });
+
+          model.traverse(m => {
+            if ((m as THREE.Mesh).isMesh) {
+              const mesh = m as THREE.Mesh;
+              if (mesh.material) mesh.material = (mesh.material as THREE.Material).clone();
+              const mat = mesh.material as any;
+              if (mesh.geometry.type === 'TorusGeometry' || mat.type === 'ShaderMaterial' || mat.wireframe) {
+                mesh.castShadow = false; mesh.receiveShadow = false;
+              } else {
+                mesh.castShadow = true; mesh.receiveShadow = true;
+                if (mat.isMeshStandardMaterial || mat.isMeshPhysicalMaterial) {
+                  const matName = (mat.name || '').toLowerCase();
+                  const nodeName = (mesh.name || '').toLowerCase();
+                  const isMetal = matName.includes('metal') || matName.includes('steel') || matName.includes('chrome') || matName.includes('joint') || nodeName.includes('shaft') || nodeName.includes('bolt');
+                  if (isMetal) {
+                    mat.metalness = 0.85;
+                    mat.roughness = 0.25;
+                  } else {
+                    mat.metalness = 0.05;
+                    mat.roughness = 0.55;
+                  }
+                  mat.envMapIntensity = 0.6;
+                  mat.needsUpdate = true;
+                }
+              }
+            }
+          });
+
+          this.currentModelRoot = model;
+          this.modelGroup!.add(model);
+          model.updateMatrixWorld(true);
+
+          // 고정 케이블 PBR 세팅 완료 후 동적 케이블(hose1 ~ hoseN) 초기화
+          if (visuals.cables && visuals.cables.enabled) {
+            this.initDynamicHoses(model, visuals.cables);
+          }
+
+          // 물리 충돌(BVH) 콜라이더 및 관절 텔레메트리 초기화
+          this.initPartCollisionColliders(model);
+          this.initJointTelemetry();
+
+          if (cb) cb(100);
+          resolveMain();
+        }, (xhr) => {
+          if (xhr.total > 0) {
+            const mb = (xhr.total / (1024 * 1024)).toFixed(1);
+            this.modelLoadedSizeText = `${mb}MB`;
+            if (cb) cb(Math.round((xhr.loaded / xhr.total) * 100));
+          } else if (xhr.loaded > 0) {
+            const mb = (xhr.loaded / (1024 * 1024)).toFixed(1);
+            this.modelLoadedSizeText = `${mb}MB`;
+            if (cb) cb(Math.min(90, Math.round(xhr.loaded / 50000)));
+          }
+        }, (error) => {
+          if (!isFallback) {
+            console.warn('Target model not found, falling back to EMPTY model...', error);
+            attemptLoad('empty.glb', true);
+          } else {
+            console.error('Model Error:', error);
+            useViewerStore.getState().setLoading(true, "Model Load Error");
+            rejectMain(error);
+          }
+        });
+      };
+      attemptLoad(this.configUrlParams!.modelFile, false);
     });
   }
 
@@ -2055,13 +2134,13 @@ class ThreeViewerEngine {
     // 햅틱 및 피드백 링 처리
     if (hitPair) {
       if (!this.activePress.limitHit) {
-        triggerHaptic([70, 50, 70]);
+        triggerHaptic([80, 50, 80]);
         useViewerStore.getState().setActivePress(id, delta, true);
       }
       this.setJointRingFeedbackColor(id, 'collision');
     } else if (isLimitReached) {
       if (!this.activePress.limitHit) {
-        triggerHaptic([50, 50, 50]);
+        triggerHaptic([60, 40, 60]);
         useViewerStore.getState().setActivePress(id, delta, true);
       }
       this.setJointRingFeedbackColor(id, 'limit');
