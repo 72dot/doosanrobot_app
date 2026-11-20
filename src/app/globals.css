@@ -61,7 +61,6 @@ canvas:not(.hidden) {
   position: relative;
   text-align: right;
   transition: opacity 0.2s;
-  mask-image: linear-gradient(to bottom, transparent 0%, black 10%, black 90%, transparent 100%);
 }
 
 .ticker-strip {
