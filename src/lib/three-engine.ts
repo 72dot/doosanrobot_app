@@ -754,35 +754,39 @@ class ThreeViewerEngine {
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(outputPass);
 
-    // 조명 설정 (3점 조명 및 고해상도 타이트 섀도우)
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.15);
+    // 조명 설정 (스튜디오 3점 조명 및 모델 맞춤형 타이트 섀도우)
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.45);
     if (this.scene) this.scene.add(ambientLight);
 
-    // 주광 (Key Light) - 우측 상단에서 강한 대비와 선명한 음영 생성
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.8);
-    keyLight.position.set(6, 8, 6);
+    // 주광 (Key Light) - 적정 거리(4.4u) 전진 배치 및 모델 중심(0, 0.25, 0) 조준
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+    keyLight.position.set(2.2, 3.2, 2.2);
+    keyLight.target.position.set(0, 0.25, 0);
+    if (this.scene) {
+      this.scene.add(keyLight.target);
+      this.scene.add(keyLight);
+    }
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.width = 2048;
     keyLight.shadow.mapSize.height = 2048;
-    keyLight.shadow.bias = -0.00005;
-    keyLight.shadow.normalBias = 0.035;
-    keyLight.shadow.camera.near = 0.5;
-    keyLight.shadow.camera.far = 20;
-    keyLight.shadow.camera.left = -3.5;
-    keyLight.shadow.camera.right = 3.5;
-    keyLight.shadow.camera.top = 4.0;
-    keyLight.shadow.camera.bottom = -1.5;
-    if (this.scene) this.scene.add(keyLight);
+    keyLight.shadow.bias = -0.0001;
+    keyLight.shadow.normalBias = 0.008;
+    keyLight.shadow.camera.near = 1.0;
+    keyLight.shadow.camera.far = 6.0;
+    keyLight.shadow.camera.left = -0.65;
+    keyLight.shadow.camera.right = 0.65;
+    keyLight.shadow.camera.top = 0.85;
+    keyLight.shadow.camera.bottom = -0.15;
 
-    // 보조광 (Fill Light) - 좌측 암부의 디테일을 은은하게 살려주는 쿨톤 필라이트
-    const fillLight = new THREE.DirectionalLight(0xd0e0ff, 0.7);
-    fillLight.position.set(-6, 2, 4);
+    // 보조광 (Fill Light) - 좌측 암부의 디테일을 살려주는 쿨톤 필라이트
+    const fillLight = new THREE.DirectionalLight(0xd0e0ff, 0.8);
+    fillLight.position.set(-3.0, 1.5, 2.0);
     fillLight.castShadow = false;
     if (this.scene) this.scene.add(fillLight);
 
     // 역광 (Rim Light) - 로봇팔 후면에서 형태 윤곽선과 메탈릭 림 하이라이트 생성
-    const rimLight = new THREE.DirectionalLight(0xffffff, 2.0);
-    rimLight.position.set(0, 5, -8);
+    const rimLight = new THREE.DirectionalLight(0xffffff, 1.8);
+    rimLight.position.set(0, 3.5, -4.5);
     rimLight.castShadow = false;
     if (this.scene) this.scene.add(rimLight);
 
@@ -1203,8 +1207,8 @@ class ThreeViewerEngine {
           env => {
             env.mapping = THREE.EquirectangularReflectionMapping;
             this.scene!.environment = env;
-            // 환경광(IBL) 과다로 인해 섀도우가 씻겨나가지 않도록 강도 제어 (기본 1.0 → 0.3)
-            (this.scene as any).environmentIntensity = 0.3;
+            // 환경광(IBL) 과다로 인해 섀도우가 씻겨나가지 않도록 강도 제어 (기본 1.0 → 0.45)
+            (this.scene as any).environmentIntensity = 0.45;
             if (cb) cb(100);
             resolve();
           },
@@ -1294,6 +1298,13 @@ class ThreeViewerEngine {
                 mesh.castShadow = false; mesh.receiveShadow = false;
               } else {
                 mesh.castShadow = true; mesh.receiveShadow = true;
+                if (mesh.material) {
+                  if (Array.isArray(mesh.material)) {
+                    mesh.material.forEach((mMat: any) => { mMat.shadowSide = THREE.BackSide; });
+                  } else {
+                    mat.shadowSide = THREE.BackSide;
+                  }
+                }
                 if (mat.isMeshStandardMaterial || mat.isMeshPhysicalMaterial) {
                   const matName = (mat.name || '').toLowerCase();
                   const nodeName = (mesh.name || '').toLowerCase();
