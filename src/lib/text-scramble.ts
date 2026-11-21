@@ -8,7 +8,7 @@ export class TextScramble {
 
   constructor(el: HTMLElement) {
     this.el = el;
-    this.chars = '!<>-_\\/[]{}—=+*^?#________';
+    this.chars = '!-_\\/[]{}—=+*^?#________';
     this.queue = [];
     this.update = this.update.bind(this);
   }
@@ -46,7 +46,7 @@ export class TextScramble {
                 char = this.randomChar();
                 this.queue[i].char = char;
             }
-            output += `<span style="color:var(--color2); opacity:0.4;">${char}</span>`;
+            output += `<span style="color: color-mix(in srgb, var(--color2) 40%, transparent);">${char}</span>`;
         } else {
             output += from;
         }

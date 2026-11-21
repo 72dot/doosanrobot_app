@@ -86,6 +86,11 @@ canvas:not(.hidden) {
   filter: drop-shadow(0 0 5px var(--color5)) drop-shadow(0 0 5px var(--color5)) drop-shadow(0 0 5px var(--color5)) !important;
 }
 
+/* 카운터 텍스트 전용 글로우 */
+.glow-triple-text {
+  text-shadow: 0 0 5px var(--color5), 0 0 5px var(--color5), 0 0 5px var(--color5);
+}
+
 .loader-circle {
   fill: none;
   stroke: var(--color2);
