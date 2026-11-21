@@ -6,6 +6,15 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import {
+  EffectComposer as PPComposer,
+  RenderPass as PPRenderPass,
+  EffectPass as PPEffectPass,
+  OutlineEffect as PPOutlineEffect,
+  SMAAEffect as PPSMAAEffect,
+  BlendFunction,
+  KernelSize
+} from 'postprocessing';
 import { getDracoLoader } from './draco-loader';
 import gsap from 'gsap';
 import { useViewerStore, JointConfig, JointTelemetry } from '@/store/useViewerStore';
@@ -643,6 +652,9 @@ class ThreeViewerEngine {
   private camera: THREE.PerspectiveCamera | null = null;
   private renderer: THREE.WebGLRenderer | null = null;
   private composer: EffectComposer | null = null;
+  private viewerComposer: PPComposer | null = null;
+  public viewerOutlineEffect: PPOutlineEffect | null = null;
+  public viewerSmaaEffect: PPSMAAEffect | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private outputPass: OutputPass | null = null;
   private clock: THREE.Timer | null = null;
@@ -801,6 +813,29 @@ class ThreeViewerEngine {
     this.composer.addPass(renderScene);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(this.outputPass);
+
+    // postprocessing 전용 파이프라인 (Outline + SMAA 안티앨리어싱 단일 패스 통합)
+    this.viewerComposer = new PPComposer(this.renderer, {
+      frameBufferType: THREE.HalfFloatType,
+      multisampling: 2
+    });
+    const viewerRenderPass = new PPRenderPass(this.scene, this.camera);
+    this.viewerComposer.addPass(viewerRenderPass);
+
+    const outlineConf = this.configUrlParams?.visuals?.outline;
+    this.viewerOutlineEffect = new PPOutlineEffect(this.scene, this.camera, {
+      blendFunction: BlendFunction.ALPHA,
+      edgeStrength: Number(outlineConf?.edgeStrength ?? 5.0),
+      pulseSpeed: 0.0,
+      visibleEdgeColor: new THREE.Color(outlineConf?.visibleEdgeColor || '#00a141').getHex(),
+      hiddenEdgeColor: new THREE.Color(outlineConf?.hiddenEdgeColor || '#006529').getHex(),
+      kernelSize: KernelSize.VERY_LARGE,
+      blur: true,
+      xRay: true
+    });
+    this.viewerSmaaEffect = new PPSMAAEffect();
+    const viewerEffectPass = new PPEffectPass(this.camera, this.viewerOutlineEffect, this.viewerSmaaEffect);
+    this.viewerComposer.addPass(viewerEffectPass);
 
     // 조명 설정 (스튜디오 3점 조명 및 모델 맞춤형 타이트 섀도우)
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.45);
@@ -973,14 +1008,19 @@ class ThreeViewerEngine {
   }
 
   private handleResize() {
-    if (!this.camera || !this.renderer || !this.composer) return;
+    if (!this.camera || !this.renderer) return;
     const dpr = Math.min(window.devicePixelRatio, 2);
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.composer.setPixelRatio(dpr);
-    this.composer.setSize(window.innerWidth, window.innerHeight);
+    if (this.composer) {
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(window.innerWidth, window.innerHeight);
+    }
+    if (this.viewerComposer) {
+      this.viewerComposer.setSize(window.innerWidth, window.innerHeight);
+    }
     this.updateBackgroundColorFromCSS();
   }
 
@@ -2397,8 +2437,13 @@ class ThreeViewerEngine {
 
       this.modelGroup.quaternion.slerp(this.identity, 0.03);
 
-      if (this.composer) this.composer.render();
-      else this.renderer.render(this.scene, this.camera);
+      if (this.viewerComposer) {
+        this.viewerComposer.render(delta);
+      } else if (this.composer) {
+        this.composer.render();
+      } else if (this.renderer && this.scene && this.camera) {
+        this.renderer.render(this.scene, this.camera);
+      }
     };
     animate();
   }
