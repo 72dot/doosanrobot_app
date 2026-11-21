@@ -84,13 +84,14 @@ canvas:not(.hidden) {
   padding-top: 0.12em;
 }
 
+/* SVG 원형 바 전용 글로우 */
 .glow-triple {
-  filter: drop-shadow(0 0 5px var(--color5)) drop-shadow(0 0 5px var(--color5)) drop-shadow(0 0 5px var(--color5)) !important;
+    filter: drop-shadow(0 0 3px var(--color5)) drop-shadow(0 0 3px var(--color5)) drop-shadow(0 0 3px var(--color5)) !important;
 }
 
 /* 카운터 텍스트 전용 글로우 */
 .glow-triple-text {
-  text-shadow: 0 0 15px var(--color5), 0 0 15px var(--color5), 0 0 15px var(--color5), 0 0 15px var(--color5), 0 0 15px var(--color5), 0 0 15px var(--color5);
+    text-shadow: 0 0 6px var(--color5), 0 0 6px var(--color5), 0 0 6px var(--color5), 0 0 6px var(--color5), 0 0 6px var(--color5), 0 0 6px var(--color5) !important;
 }
 
 .loader-circle {
