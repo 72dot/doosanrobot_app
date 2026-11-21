@@ -757,7 +757,7 @@ class ThreeViewerEngine {
     renderScene.clearAlpha = 0.0;
 
     // kiosk와 동일하게 threshold: 1.15로 설정하여 바디 표면의 불필요한 블룸 번짐을 방지하고 선명한 하이라이트 유지
-    const bloomParams = { strength: 0.18, radius: 0.15, threshold: 1.15 };
+    const bloomParams = { strength: 0.15, radius: 0.15, threshold: 1.1 };
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), bloomParams.strength, bloomParams.radius, bloomParams.threshold);
     if (this.bloomPass.blendMaterial) {
       this.bloomPass.blendMaterial.blending = THREE.CustomBlending;
