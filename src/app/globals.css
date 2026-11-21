@@ -90,7 +90,7 @@ canvas:not(.hidden) {
 
 /* 카운터 텍스트 전용 글로우 */
 .glow-triple-text {
-  text-shadow: 0 0 5px var(--color5), 0 0 5px var(--color5), 0 0 5px var(--color5);
+  text-shadow: 0 0 15px var(--color5), 0 0 15px var(--color5), 0 0 15px var(--color5), 0 0 15px var(--color5), 0 0 15px var(--color5), 0 0 15px var(--color5);
 }
 
 .loader-circle {
