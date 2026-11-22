@@ -52,7 +52,7 @@ export default function Overlay() {
         <button
           id="startBtn"
           onClick={handleStart}
-          className="relative z-10 px-[30px] py-[15px] text-base bg-[var(--color1)] border border-[var(--color5)] rounded-[30px] cursor-pointer font-bold text-white shadow-[0_0_6px_var(--color2)]"
+          className="relative z-10 px-[30px] py-[15px] text-base bg-[var(--color1)] border border-[var(--color5)] rounded-[30px] cursor-pointer font-bold text-white shadow-[0_0_3px_var(--color2)]"
         >
           {isStarted ? 'CLOSE' : (init ? 'Processing...' : 'START')}
         </button>
