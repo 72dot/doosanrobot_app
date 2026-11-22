@@ -48,13 +48,15 @@ export default function Overlay() {
           <span className="material-symbols-outlined mt-1">error</span> 카메라, 동작 및 방향 설정을 허용해주세요.
         </small>
       </div>
-      <button
-        id="startBtn"
-        onClick={handleStart}
-        className="px-[30px] py-[15px] text-base bg-[var(--color1)] border border-[var(--color5)] rounded-[30px] cursor-pointer font-bold text-white shadow-[0_1px_8px_var(--color2)]"
-      >
-        {isStarted ? 'CLOSE' : (init ? 'Processing...' : 'START')}
-      </button>
+      <div className="rotating-border-btn">
+        <button
+          id="startBtn"
+          onClick={handleStart}
+          className="relative z-10 px-[30px] py-[15px] text-base bg-[var(--color1)] border border-[var(--color5)] rounded-[30px] cursor-pointer font-bold text-white shadow-[0_1px_8px_var(--color2)]"
+        >
+          {isStarted ? 'CLOSE' : (init ? 'Processing...' : 'START')}
+        </button>
+      </div>
     </div>
   );
 }

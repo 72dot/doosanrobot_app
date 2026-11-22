@@ -4,8 +4,8 @@ import "./globals.css";
 import Script from "next/script";
 
 export const metadata: Metadata = {
-  title: "HD HYUNDAI ROBOTICS | PRODUCT VIEWER",
-  description: "HD Hyundai Robotics 3D Product Viewer",
+  title: "HD HYUNDAI ROBOTICS | ROBOT GALLERY",
+  description: "HD Hyundai Robotics : Gyro Interaction System",
 };
 
 // 모바일 웹앱 환경 제한 (사용자 확대/축소 등 방지)

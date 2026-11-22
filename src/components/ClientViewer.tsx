@@ -47,12 +47,19 @@ function ViewerContent({ modelName }: { modelName?: string | null }) {
       
       <div 
         id="help" 
-        className="absolute top-0 right-[20px] text-[2em] text-[var(--color1)] h-[60px] content-center cursor-pointer"
-        onClick={() => {
-          useViewerStore.getState().setShowHelp(true);
-        }}
+        className="absolute top-0 right-[20px] h-[60px] flex items-center z-[100]"
       >
-        <span className="material-symbols-outlined" style={{ fontVariationSettings: "'FILL' 1" }}>help</span>
+        <div className="rotating-border-btn w-[30px] h-[30px] flex items-center justify-center rounded-full">
+          <button
+            type="button"
+            onClick={() => {
+              useViewerStore.getState().setShowHelp(true);
+            }}
+            className="relative z-10 w-[30px] h-[30px] rounded-full bg-[var(--color1)] border border-[var(--color5)] text-[1.2rem] font-bold text-white shadow-[0_1px_8px_var(--color2)] flex items-center justify-center cursor-pointer outline-none p-0"
+          >
+            <span className="material-symbols-outlined !text-[1.2rem] text-[1.2rem] leading-none select-none">question_mark</span>
+          </button>
+        </div>
       </div>
 
       {/* Contains actual hidden video and overlay canvas for FaceMesh */}

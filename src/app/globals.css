@@ -56,7 +56,7 @@ canvas:not(.hidden) {
 /* Preloader Animations */
 .ticker-window {
   height: 1em;
-  width: 0.6em;
+  width: 0.65em;
   overflow: hidden;
   position: relative;
   text-align: right;
@@ -100,4 +100,58 @@ canvas:not(.hidden) {
   stroke-width: 10px;
   stroke-opacity: 0.5;
   stroke-linecap: butt;
+}
+
+/* 회전하는 그라데이션 보더 효과 (HELP, CLOSE 버튼) */
+@property --border-angle {
+    syntax: '<angle>';
+    inherits: false;
+    initial-value: 0deg;
+}
+
+.rotating-border-btn {
+    position: relative;
+    border-radius: 9999px;
+    background: transparent;
+    overflow: visible;
+}
+
+.rotating-border-btn::before {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    border-radius: 9999px;
+    padding: 2px;
+    background: conic-gradient(from var(--border-angle), transparent 0%, transparent 80%, var(--color3) 90%, var(--color3) 96%);
+    pointer-events: none;
+    animation: rotateBorder 2s linear infinite;
+    z-index: 1;
+}
+
+.rotating-border-btn::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 9999px;
+    background: conic-gradient(from var(--border-angle), transparent 0%, transparent 70%, var(--color2) 80%, var(--color5) 95%, var(--color5) 100%);
+    filter: blur(4px);
+    pointer-events: none;
+    animation: rotateBorder 2s linear infinite;
+    z-index: 0;
+}
+
+@keyframes rotateBorder {
+    0% {
+        --border-angle: 0deg;
+    }
+    100% {
+        --border-angle: 360deg;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rotating-border-btn::before,
+    .rotating-border-btn::after {
+        animation: none;
+    }
 }
