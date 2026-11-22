@@ -131,10 +131,10 @@ canvas:not(.hidden) {
 .rotating-border-btn::after {
     content: "";
     position: absolute;
-    inset: -3px;
+    inset: -2px;
     border-radius: 9999px;
     background: conic-gradient(from var(--border-angle), transparent 0%, transparent 70%, var(--color2) 80%, var(--color5) 95%, var(--color5) 100%);
-    filter: blur(4px);
+    filter: blur(2px);
     pointer-events: none;
     animation: rotateBorder 2s linear infinite;
     z-index: 0;

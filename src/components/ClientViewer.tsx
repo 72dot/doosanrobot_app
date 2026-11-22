@@ -55,7 +55,7 @@ function ViewerContent({ modelName }: { modelName?: string | null }) {
             onClick={() => {
               useViewerStore.getState().setShowHelp(true);
             }}
-            className="relative z-10 w-[30px] h-[30px] rounded-full bg-[var(--color1)] border border-[var(--color5)] text-[1.2rem] font-bold text-white shadow-[0_1px_8px_var(--color2)] flex items-center justify-center cursor-pointer outline-none p-0"
+            className="relative z-10 w-[30px] h-[30px] rounded-full bg-[var(--color1)] border border-[var(--color5)] text-[1.2rem] font-bold text-white shadow-[0_0_6px_var(--color2)] flex items-center justify-center cursor-pointer outline-none p-0"
           >
             <span className="material-symbols-outlined !text-[1.2rem] text-[1.2rem] leading-none select-none">question_mark</span>
           </button>
