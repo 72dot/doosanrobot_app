@@ -1132,8 +1132,8 @@ class ThreeViewerEngine {
           target: "base_body_joint",
           radius: 2.5,
           shadow_blur: 0.5,
-          shadow_darkness: 1,
-          shadow_opacity: 1,
+          shadow_darkness: 0.45,  // kiosk는 커스텀 OutputPass 없이 직접 렌더링하므로 그림자가 밝게 나옴.
+          shadow_opacity: 1,       // app은 UnrealBloom + 커스텀 OutputPass(alpha blending)로 인해 2배 이상 어두워지므로 보정.
           plane_color: "#ffffff",
           plane_opacity: 1
         },
@@ -2894,6 +2894,8 @@ class ThreeViewerEngine {
           this.contactShadowFloor.group.position.copy(this._tempFloorPos);
           // 회전: modelGroup Quaternion만 추종 (관절 움직임 무관, 로봇 기울기만 반영)
           this.contactShadowFloor.group.quaternion.copy(this.modelGroup.quaternion);
+          // 스케일: 카메라 줌과 동일 비율로 바닥판도 함께 스케일링 (카메라 거리 기반 줌 보정)
+          this.contactShadowFloor.group.scale.setScalar(zoomScale);
         }
         this.contactShadowFloor.render(this.renderer, this.scene, this.modelGroup, this.jointRings);
       }
