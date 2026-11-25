@@ -940,10 +940,11 @@ class ContactShadowFloor {
   ) {
     if (!renderer || !scene || !modelGroup) return;
 
+    const scaleY = Math.max(0.001, this.group.scale.y);
     const modelBox = new THREE.Box3().setFromObject(modelGroup);
     const modelSize = new THREE.Vector3();
     modelBox.getSize(modelSize);
-    const dynamicHeight = Math.max(0.5, modelSize.length() * 1.2);
+    const dynamicHeight = Math.max(0.5, (modelSize.length() * 1.2) / scaleY);
     if (Math.abs(this.shadowCamera.far - dynamicHeight) > 0.01) {
       this.shadowCamera.far = dynamicHeight;
       this.shadowCamera.updateProjectionMatrix();
@@ -2877,8 +2878,11 @@ class ThreeViewerEngine {
       useViewerStore.getState().setCurrentZoom(nextCurrentZ);
 
       if (this.modelGroup.children.length > 0) {
-        this.modelGroup.scale.setScalar(nextCurrentZ / 100);
+        this.modelGroup.scale.setScalar(1);
       }
+      const zoomScale = Math.max(0.1, nextCurrentZ / 100);
+      this.camera.position.set(0, 0.5 / zoomScale, 1.5 / zoomScale);
+      this.camera.lookAt(0, 0, 0);
 
       this.modelGroup.quaternion.slerp(this.identity, 0.03);
 
