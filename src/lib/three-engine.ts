@@ -807,7 +807,7 @@ class ContactShadowFloor {
     const planeColor = config.plane_color || '#ffffff';
     const planeOpacity = Number(config.plane_opacity ?? 1.0);
 
-    const RT_SIZE = 512;
+    const RT_SIZE = 1024;
 
     this.renderTarget = new THREE.WebGLRenderTarget(RT_SIZE, RT_SIZE);
     this.renderTarget.texture.generateMipmaps = false;

@@ -1,13 +1,6 @@
 import ClientViewer from '@/components/ClientViewer';
 import { Metadata } from 'next';
 
-export const metadata: Metadata = {
-  title: 'HD HYUNDAI ROBOTICS | PRODUCT VIEWER',
-  icons: {
-    icon: '/img/hdrobotics_symbol.svg',
-  },
-};
-
 export default function Page() {
   return (
     <main className="w-full h-[100dvh] overflow-hidden relative">

@@ -35,7 +35,7 @@ export default function Overlay() {
   return (
     <div
       id="overlay"
-      className={`absolute top-0 left-0 w-full h-full bg-white/80 flex justify-center items-center flex-col z-[999] backdrop-blur-[5px] backdrop-saturate-0 backdrop-contrast-200 transition-opacity duration-500 ease-in-out ${showHelp ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+      className={`absolute top-0 left-0 w-full h-full bg-slate-100/60 flex justify-center items-center flex-col z-[999] backdrop-blur-[5px] backdrop-saturate-0 backdrop-contrast-200 transition-opacity duration-500 ease-in-out ${showHelp ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
     >
       <div className="info mb-[30px] text-center px-[20px] leading-relaxed">
         <h2 className="text-[var(--color1)] text-2xl m-0 font-bold">How to Use</h2>
