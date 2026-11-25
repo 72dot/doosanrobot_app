@@ -1069,6 +1069,7 @@ class ThreeViewerEngine {
   private contactShadowFloor: ContactShadowFloor | null = null;
   private contactShadowTargetJoint: THREE.Object3D | null = null;
   private _tempFloorPos = new THREE.Vector3();
+  private _tempCamTarget = new THREE.Vector3();
   private modelLoadedSizeText: string = "OK";
   private envLoadedSizeText: string = "1.5MB";
 
@@ -2877,12 +2878,17 @@ class ThreeViewerEngine {
       const nextCurrentZ = currentZ + (targetZ - currentZ) * 0.1;
       useViewerStore.getState().setCurrentZoom(nextCurrentZ);
 
+      const zoomScale = Math.max(0.1, nextCurrentZ / 100);
+
+      // kiosk 동일 방식: 카메라 거리 이동으로 줌 구현 (모델·바닥판 스케일 1 고정)
+      // 카메라를 zoomScale 역수로 이동하면 모델+바닥판이 동일 비율로 자연 확대/축소됨
+      this.camera.position.lerp(
+        this._tempCamTarget.set(0, 0.5 / zoomScale, 1.5 / zoomScale),
+        0.1
+      );
       if (this.modelGroup.children.length > 0) {
         this.modelGroup.scale.setScalar(1);
       }
-      const zoomScale = Math.max(0.1, nextCurrentZ / 100);
-      this.camera.position.set(0, 0.5 / zoomScale, 1.5 / zoomScale);
-      this.camera.lookAt(0, 0, 0);
 
       this.modelGroup.quaternion.slerp(this.identity, 0.03);
 
@@ -2894,8 +2900,6 @@ class ThreeViewerEngine {
           this.contactShadowFloor.group.position.copy(this._tempFloorPos);
           // 회전: modelGroup Quaternion만 추종 (관절 움직임 무관, 로봇 기울기만 반영)
           this.contactShadowFloor.group.quaternion.copy(this.modelGroup.quaternion);
-          // 스케일: 카메라 줌과 동일 비율로 바닥판도 함께 스케일링 (카메라 거리 기반 줌 보정)
-          this.contactShadowFloor.group.scale.setScalar(zoomScale);
         }
         this.contactShadowFloor.render(this.renderer, this.scene, this.modelGroup, this.jointRings);
       }
