@@ -941,9 +941,9 @@ class ContactShadowFloor {
     if (!renderer || !scene || !modelGroup) return;
 
     const modelBox = new THREE.Box3().setFromObject(modelGroup);
-    const groupWorldPos = new THREE.Vector3();
-    this.group.getWorldPosition(groupWorldPos);
-    const dynamicHeight = Math.max(0.5, (modelBox.max.y - groupWorldPos.y) * 1.2);
+    const modelSize = new THREE.Vector3();
+    modelBox.getSize(modelSize);
+    const dynamicHeight = Math.max(0.5, modelSize.length() * 1.2);
     if (Math.abs(this.shadowCamera.far - dynamicHeight) > 0.01) {
       this.shadowCamera.far = dynamicHeight;
       this.shadowCamera.updateProjectionMatrix();
@@ -1630,11 +1630,6 @@ class ThreeViewerEngine {
    */
   private initDynamicHoses(model: THREE.Object3D, cableConfig: CablesConfig) {
     this.clearDynamicHoses();
-    if (this.contactShadowFloor) {
-      this.contactShadowFloor.dispose();
-      this.contactShadowFloor = null;
-      this.contactShadowTargetJoint = null;
-    }
     if (!cableConfig || !cableConfig.enabled) return;
 
     const prefix = cableConfig.prefix || 'hose';
