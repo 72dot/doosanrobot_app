@@ -1132,8 +1132,8 @@ class ThreeViewerEngine {
           target: "base_body_joint",
           radius: 2.5,
           shadow_blur: 0.5,
-          shadow_darkness: 0.45,  // kiosk는 커스텀 OutputPass 없이 직접 렌더링하므로 그림자가 밝게 나옴.
-          shadow_opacity: 1,       // app은 UnrealBloom + 커스텀 OutputPass(alpha blending)로 인해 2배 이상 어두워지므로 보정.
+          shadow_darkness: 1,
+          shadow_opacity: 1,
           plane_color: "#ffffff",
           plane_opacity: 1
         },
