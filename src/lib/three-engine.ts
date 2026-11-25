@@ -4,10 +4,6 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { OBB } from 'three/addons/math/OBB.js';
 import { HorizontalBlurShader } from 'three/addons/shaders/HorizontalBlurShader.js';
 import { VerticalBlurShader } from 'three/addons/shaders/VerticalBlurShader.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   EffectComposer as PPComposer,
   RenderPass as PPRenderPass,
@@ -1039,15 +1035,12 @@ class ThreeViewerEngine {
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private renderer: THREE.WebGLRenderer | null = null;
-  private composer: EffectComposer | null = null;
   private viewerComposer: PPComposer | null = null;
   public viewerOutlineEffect: PPOutlineEffect | null = null;
   public viewerGlitchEffect: DigitalGlitchEffect | null = null;
   public viewerSmaaEffect: PPSMAAEffect | null = null;
   private glitchEndTime = 0;
   private wasLimitOrCollisionActive = false;
-  private bloomPass: UnrealBloomPass | null = null;
-  private outputPass: OutputPass | null = null;
   private clock: THREE.Timer | null = null;
   private modelGroup: THREE.Group | null = null;
   private mixer: THREE.AnimationMixer | null = null;
@@ -1153,70 +1146,27 @@ class ThreeViewerEngine {
     this.camera.position.set(0, 0.5, 1.5);
     this.camera.lookAt(0, 0, 0);
 
+    const rawBgHex = typeof window !== 'undefined'
+      ? (getComputedStyle(document.documentElement).getPropertyValue('--color3').trim() || '#ffffff')
+      : '#ffffff';
+
     const dpr = Math.min(window.devicePixelRatio, 2);
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: true,
-      alpha: true,
-      powerPreference: 'high-performance'
+      powerPreference: 'high-performance',
+      antialias: false,
+      stencil: false,
+      depth: true,
+      alpha: true
     });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.setPixelRatio(dpr);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.0;
-    this.renderer.setClearColor(0x000000, 0.0);
+    this.renderer.setClearColor(rawBgHex, 1.0);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-
-    const renderScene = new RenderPass(this.scene, this.camera);
-    renderScene.clearAlpha = 0.0;
-
-    // kiosk와 동일하게 threshold: 1.15로 설정하여 바디 표면의 불필요한 블룸 번짐을 방지하고 선명한 하이라이트 유지
-    const bloomParams = { strength: 0.15, radius: 0.15, threshold: 1.1 };
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), bloomParams.strength, bloomParams.radius, bloomParams.threshold);
-    if (this.bloomPass.blendMaterial) {
-      this.bloomPass.blendMaterial.blending = THREE.CustomBlending;
-      this.bloomPass.blendMaterial.blendEquation = THREE.AddEquation;
-      this.bloomPass.blendMaterial.blendSrc = THREE.OneFactor;
-      this.bloomPass.blendMaterial.blendDst = THREE.OneFactor;
-      this.bloomPass.blendMaterial.blendSrcAlpha = THREE.ZeroFactor;
-      this.bloomPass.blendMaterial.blendDstAlpha = THREE.OneFactor;
-    }
-
-    this.outputPass = new OutputPass();
-    const rawBgHex = typeof window !== 'undefined'
-      ? (getComputedStyle(document.documentElement).getPropertyValue('--color3').trim() || '#ffffff')
-      : '#ffffff';
-    const initialBg = hexToSRGBVector(rawBgHex);
-
-    this.outputPass.material.uniforms['uBgColor'] = { value: initialBg };
-    this.outputPass.material.fragmentShader = this.outputPass.material.fragmentShader
-      .replace(
-        'uniform sampler2D tDiffuse;',
-        'uniform sampler2D tDiffuse;\nuniform vec3 uBgColor;'
-      )
-      .replace(
-        /#ifdef SRGB_TRANSFER[\s\S]*?#endif/,
-        '#ifdef SRGB_TRANSFER\n\t\t\t\tgl_FragColor = sRGBTransferOETF( gl_FragColor );\n\t\t\t#endif\n\t\t\tgl_FragColor.rgb = mix( uBgColor, gl_FragColor.rgb, clamp( gl_FragColor.a, 0.0, 1.0 ) );\n\t\t\tgl_FragColor.a = 1.0;'
-      );
-    this.outputPass.material.needsUpdate = true;
-
-    // 물리 픽셀 크기(DPR 반영) 및 최고 품질 4x MSAA 안티앨리어싱 적용
-    const renderTarget = new THREE.WebGLRenderTarget(
-      window.innerWidth * dpr,
-      window.innerHeight * dpr,
-      {
-        type: THREE.HalfFloatType,
-        samples: 4
-      }
-    );
-    this.composer = new EffectComposer(this.renderer, renderTarget);
-    this.composer.setPixelRatio(dpr);
-    this.composer.setSize(window.innerWidth, window.innerHeight);
-    this.composer.addPass(renderScene);
-    this.composer.addPass(this.bloomPass);
-    this.composer.addPass(this.outputPass);
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     // postprocessing 전용 파이프라인 (Outline + SMAA 안티앨리어싱 단일 패스 통합)
     this.viewerComposer = new PPComposer(this.renderer, {
@@ -1409,11 +1359,10 @@ class ThreeViewerEngine {
   };
 
   public updateBackgroundColorFromCSS() {
-    if (typeof window === 'undefined' || !this.outputPass) return;
-    const rawBgHex = getComputedStyle(document.documentElement).getPropertyValue('--color3').trim() || '#ffffff';
-    const bgVec = hexToSRGBVector(rawBgHex);
-    if (this.outputPass.material.uniforms['uBgColor']) {
-      this.outputPass.material.uniforms['uBgColor'].value.copy(bgVec);
+    if (typeof window === 'undefined') return;
+    const rawHex = getComputedStyle(document.documentElement).getPropertyValue('--color3').trim() || '#ffffff';
+    if (this.renderer) {
+      this.renderer.setClearColor(rawHex, 1.0);
     }
   }
 
@@ -1424,10 +1373,6 @@ class ThreeViewerEngine {
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    if (this.composer) {
-      this.composer.setPixelRatio(dpr);
-      this.composer.setSize(window.innerWidth, window.innerHeight);
-    }
     if (this.viewerComposer) {
       this.viewerComposer.setSize(window.innerWidth, window.innerHeight);
     }
@@ -2920,8 +2865,6 @@ class ThreeViewerEngine {
 
       if (this.viewerComposer) {
         this.viewerComposer.render(delta);
-      } else if (this.composer) {
-        this.composer.render();
       } else if (this.renderer && this.scene && this.camera) {
         this.renderer.render(this.scene, this.camera);
       }
