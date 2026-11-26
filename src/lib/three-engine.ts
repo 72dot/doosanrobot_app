@@ -195,6 +195,46 @@ export interface CablesConfig {
   items?: CableItemConfig[];
 }
 
+export interface BasePlateConfig {
+  enabled: boolean;
+  target: string;
+  radius: number;
+  shadow_radius?: number;
+  shadow_offset_x?: number;
+  shadow_offset_z?: number;
+  shadow_far?: number;
+  rt_size?: number;
+  shadow_blur: number;
+  shadow_blur_min?: number;
+  shadow_blur_max?: number;
+  shadow_blur_falloff?: number;
+  shadow_falloff?: number;
+  shadow_darkness: number;
+  shadow_opacity: number;
+  plane_color: string;
+  plane_opacity: number;
+}
+
+export const DEFAULT_BASE_PLATE_CONFIG: BasePlateConfig = {
+  enabled: true,
+  target: "base_body_joint",
+  radius: 2.5,
+  shadow_radius: 0,
+  shadow_offset_x: 0,
+  shadow_offset_z: 0,
+  shadow_far: 0.7,
+  rt_size: 1024,
+  shadow_blur: 0.5,
+  shadow_blur_min: 0.15,
+  shadow_blur_max: 3.5,
+  shadow_blur_falloff: 1.5,
+  shadow_falloff: 2.5,
+  shadow_darkness: 1.3,
+  shadow_opacity: 1,
+  plane_color: "#ffffff",
+  plane_opacity: 1
+};
+
 export const DEFAULT_CABLES_CONFIG: CablesConfig = {
   enabled: false,
   count: 0,
@@ -779,6 +819,136 @@ class HighPerfDynamicHose {
   }
 }
 
+const contactShadowHorizontalBlurShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    hStep: { value: new THREE.Vector4(0.15 / 256.0, 1.2 / 256.0, 2.3 / 256.0, 3.5 / 256.0) }
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform vec4 hStep;
+    varying vec2 vUv;
+
+    float blurChannelX(float stepX, int ch) {
+      if (stepX <= 0.00001) {
+        vec4 c = texture2D(tDiffuse, vUv);
+        return ch == 0 ? c.r : (ch == 1 ? c.g : (ch == 2 ? c.b : c.a));
+      }
+      float s0 = ch == 0 ? texture2D(tDiffuse, vUv).r
+               : (ch == 1 ? texture2D(tDiffuse, vUv).g
+               : (ch == 2 ? texture2D(tDiffuse, vUv).b
+               : texture2D(tDiffuse, vUv).a));
+      float sum = s0 * 0.25604;
+
+      vec2 uv1p = vec2(vUv.x + stepX, vUv.y);
+      vec2 uv1m = vec2(vUv.x - stepX, vUv.y);
+      vec2 uv2p = vec2(vUv.x + 2.0 * stepX, vUv.y);
+      vec2 uv2m = vec2(vUv.x - 2.0 * stepX, vUv.y);
+      vec2 uv3p = vec2(vUv.x + 3.0 * stepX, vUv.y);
+      vec2 uv3m = vec2(vUv.x - 3.0 * stepX, vUv.y);
+
+      if (ch == 0) {
+        sum += (texture2D(tDiffuse, uv1p).r + texture2D(tDiffuse, uv1m).r) * 0.21062;
+        sum += (texture2D(tDiffuse, uv2p).r + texture2D(tDiffuse, uv2m).r) * 0.11722;
+        sum += (texture2D(tDiffuse, uv3p).r + texture2D(tDiffuse, uv3m).r) * 0.04414;
+      } else if (ch == 1) {
+        sum += (texture2D(tDiffuse, uv1p).g + texture2D(tDiffuse, uv1m).g) * 0.21062;
+        sum += (texture2D(tDiffuse, uv2p).g + texture2D(tDiffuse, uv2m).g) * 0.11722;
+        sum += (texture2D(tDiffuse, uv3p).g + texture2D(tDiffuse, uv3m).g) * 0.04414;
+      } else if (ch == 2) {
+        sum += (texture2D(tDiffuse, uv1p).b + texture2D(tDiffuse, uv1m).b) * 0.21062;
+        sum += (texture2D(tDiffuse, uv2p).b + texture2D(tDiffuse, uv2m).b) * 0.11722;
+        sum += (texture2D(tDiffuse, uv3p).b + texture2D(tDiffuse, uv3m).b) * 0.04414;
+      } else {
+        sum += (texture2D(tDiffuse, uv1p).a + texture2D(tDiffuse, uv1m).a) * 0.21062;
+        sum += (texture2D(tDiffuse, uv2p).a + texture2D(tDiffuse, uv2m).a) * 0.11722;
+        sum += (texture2D(tDiffuse, uv3p).a + texture2D(tDiffuse, uv3m).a) * 0.04414;
+      }
+      return sum;
+    }
+
+    void main() {
+      float r = blurChannelX(hStep.x, 0);
+      float g = blurChannelX(hStep.y, 1);
+      float b = blurChannelX(hStep.z, 2);
+      float a = blurChannelX(hStep.w, 3);
+      gl_FragColor = vec4(r, g, b, a);
+    }
+  `
+};
+
+const contactShadowVerticalBlurShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    vStep: { value: new THREE.Vector4(0.15 / 256.0, 1.2 / 256.0, 2.3 / 256.0, 3.5 / 256.0) }
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform vec4 vStep;
+    varying vec2 vUv;
+
+    float blurChannelY(float stepY, int ch) {
+      if (stepY <= 0.00001) {
+        vec4 c = texture2D(tDiffuse, vUv);
+        return ch == 0 ? c.r : (ch == 1 ? c.g : (ch == 2 ? c.b : c.a));
+      }
+      float s0 = ch == 0 ? texture2D(tDiffuse, vUv).r
+               : (ch == 1 ? texture2D(tDiffuse, vUv).g
+               : (ch == 2 ? texture2D(tDiffuse, vUv).b
+               : texture2D(tDiffuse, vUv).a));
+      float sum = s0 * 0.25604;
+
+      vec2 uv1p = vec2(vUv.x, vUv.y + stepY);
+      vec2 uv1m = vec2(vUv.x, vUv.y - stepY);
+      vec2 uv2p = vec2(vUv.x, vUv.y + 2.0 * stepY);
+      vec2 uv2m = vec2(vUv.x, vUv.y - 2.0 * stepY);
+      vec2 uv3p = vec2(vUv.x, vUv.y + 3.0 * stepY);
+      vec2 uv3m = vec2(vUv.x, vUv.y - 3.0 * stepY);
+
+      if (ch == 0) {
+        sum += (texture2D(tDiffuse, uv1p).r + texture2D(tDiffuse, uv1m).r) * 0.21062;
+        sum += (texture2D(tDiffuse, uv2p).r + texture2D(tDiffuse, uv2m).r) * 0.11722;
+        sum += (texture2D(tDiffuse, uv3p).r + texture2D(tDiffuse, uv3m).r) * 0.04414;
+      } else if (ch == 1) {
+        sum += (texture2D(tDiffuse, uv1p).g + texture2D(tDiffuse, uv1m).g) * 0.21062;
+        sum += (texture2D(tDiffuse, uv2p).g + texture2D(tDiffuse, uv2m).g) * 0.11722;
+        sum += (texture2D(tDiffuse, uv3p).g + texture2D(tDiffuse, uv3m).g) * 0.04414;
+      } else if (ch == 2) {
+        sum += (texture2D(tDiffuse, uv1p).b + texture2D(tDiffuse, uv1m).b) * 0.21062;
+        sum += (texture2D(tDiffuse, uv2p).b + texture2D(tDiffuse, uv2m).b) * 0.11722;
+        sum += (texture2D(tDiffuse, uv3p).b + texture2D(tDiffuse, uv3m).b) * 0.04414;
+      } else {
+        sum += (texture2D(tDiffuse, uv1p).a + texture2D(tDiffuse, uv1m).a) * 0.21062;
+        sum += (texture2D(tDiffuse, uv2p).a + texture2D(tDiffuse, uv2m).a) * 0.11722;
+        sum += (texture2D(tDiffuse, uv3p).a + texture2D(tDiffuse, uv3m).a) * 0.04414;
+      }
+      return sum;
+    }
+
+    void main() {
+      float r = blurChannelY(vStep.x, 0);
+      float g = blurChannelY(vStep.y, 1);
+      float b = blurChannelY(vStep.z, 2);
+      float a = blurChannelY(vStep.w, 3);
+      gl_FragColor = vec4(r, g, b, a);
+    }
+  `
+};
+
 class ContactShadowFloor {
   public group = new THREE.Group();
   public cubeMesh: THREE.Mesh;
@@ -793,26 +963,62 @@ class ContactShadowFloor {
   private horizontalBlurMaterial: THREE.ShaderMaterial;
   private verticalBlurMaterial: THREE.ShaderMaterial;
 
-  private blurAmount: number;
+  private blurBands: THREE.Vector4;
   private shadowOpacity: number;
+  private resolvedShadowFar: number;
   public planeSize: number;
 
-  constructor(config: any) {
+  constructor(config: any, autoShadowFar = 0, renderer?: THREE.WebGLRenderer) {
     const radius = Number(config.radius ?? 2.5);
     const size = radius * 2;
     this.planeSize = size;
-    this.blurAmount = Number(config.shadow_blur ?? 0.5);
+
+    const shadowRadius = Number(config.shadow_radius ?? 0) > 0 ? Number(config.shadow_radius) : radius;
+    const offsetX = Number(config.shadow_offset_x ?? 0);
+    const offsetZ = Number(config.shadow_offset_z ?? 0);
+    const configuredShadowFar = Number(config.shadow_far ?? 0);
+    this.resolvedShadowFar = configuredShadowFar > 0
+      ? configuredShadowFar
+      : (autoShadowFar > 0 ? autoShadowFar : 1.0);
+
+    const fallbackBlur = Number(config.shadow_blur ?? 0.5);
+    const blurMin = Math.max(0, Number(config.shadow_blur_min ?? fallbackBlur));
+    const blurMax = Math.max(blurMin, Number(config.shadow_blur_max ?? Math.max(fallbackBlur, 3.5)));
+    // 4-Band 연속 블러 반경: Band0(바닥 밀착=blurMin) -> Band1 -> Band2 -> Band3(최대 높이=blurMax)
+    this.blurBands = new THREE.Vector4(
+      blurMin,
+      blurMin + (blurMax - blurMin) * (1 / 3),
+      blurMin + (blurMax - blurMin) * (2 / 3),
+      blurMax
+    );
+    const shadowFalloff = Math.max(0.01, Number(config.shadow_falloff ?? 2.2));
+    const blurFalloff = Math.max(0.01, Number(config.shadow_blur_falloff ?? 1.5));
+
     const darkness = Number(config.shadow_darkness ?? 1.0);
     this.shadowOpacity = Number(config.shadow_opacity ?? 1.0);
     const planeColor = config.plane_color || '#ffffff';
     const planeOpacity = Number(config.plane_opacity ?? 1.0);
 
-    const RT_SIZE = 1024;
+    const RT_SIZE = Math.max(128, Number(config.rt_size ?? 1024));
+    const supportsHalfFloat = !!(
+      renderer &&
+      renderer.capabilities.isWebGL2 &&
+      (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'))
+    );
+    const rtType = supportsHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
 
-    this.renderTarget = new THREE.WebGLRenderTarget(RT_SIZE, RT_SIZE);
+    this.renderTarget = new THREE.WebGLRenderTarget(RT_SIZE, RT_SIZE, {
+      type: rtType,
+      depthBuffer: true,
+      stencilBuffer: false
+    });
     this.renderTarget.texture.generateMipmaps = false;
 
-    this.renderTargetBlur = new THREE.WebGLRenderTarget(RT_SIZE, RT_SIZE);
+    this.renderTargetBlur = new THREE.WebGLRenderTarget(RT_SIZE, RT_SIZE, {
+      type: rtType,
+      depthBuffer: false,
+      stencilBuffer: false
+    });
     this.renderTargetBlur.texture.generateMipmaps = false;
 
     // 1. BVH 물리 충돌용 Cube (화면 미출력, visible = false)
@@ -829,7 +1035,7 @@ class ContactShadowFloor {
     this.group.add(this.cubeMesh);
 
     // 2. 바닥 평면 지오메트리 (원형 CircleGeometry + rotateX(Math.PI / 2))
-    const circleGeometry = new THREE.CircleGeometry(size / 2, 64).rotateX(Math.PI / 2);
+    const fillGeometry = new THREE.CircleGeometry(radius, 64).rotateX(Math.PI / 2);
 
     // 2-1. 바닥 색상 채움 평면 (fillPlane) — FrontSide 단면, 바닥 아래 시야 자동 투명화
     const fillPlaneMat = new THREE.MeshBasicMaterial({
@@ -839,7 +1045,7 @@ class ContactShadowFloor {
       depthWrite: false,
       side: THREE.FrontSide
     });
-    this.fillPlane = new THREE.Mesh(circleGeometry, fillPlaneMat);
+    this.fillPlane = new THREE.Mesh(fillGeometry, fillPlaneMat);
     this.fillPlane.name = 'base_plate_fill';
     this.fillPlane.rotateX(Math.PI);
     this.fillPlane.position.y = -0.0001;
@@ -848,16 +1054,43 @@ class ContactShadowFloor {
     this.fillPlane.receiveShadow = false;
     this.group.add(this.fillPlane);
 
-    // 2-2. Contact Shadow 텍스처 수용 평면 (shadowPlane)
-    const shadowPlaneMat = new THREE.MeshBasicMaterial({
-      map: this.renderTarget.texture,
-      opacity: this.shadowOpacity,
+    // 2-2. Contact Shadow 텍스처 수용 평면 (4-Band R+G+B+A 연속 합성 후 darkness & shadow_opacity 적용)
+    const shadowGeometry = (shadowRadius === radius && offsetX === 0 && offsetZ === 0)
+      ? fillGeometry
+      : new THREE.CircleGeometry(shadowRadius, 64).rotateX(Math.PI / 2);
+
+    const shadowPlaneMat = new THREE.ShaderMaterial({
+      uniforms: {
+        tShadow: { value: this.renderTarget.texture },
+        uDarkness: { value: darkness },
+        uShadowOpacity: { value: this.shadowOpacity }
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tShadow;
+        uniform float uDarkness;
+        uniform float uShadowOpacity;
+        varying vec2 vUv;
+        void main() {
+          vec4 s = texture2D(tShadow, vUv);
+          float combined = (s.r + s.g + s.b + s.a) * uDarkness;
+          float alpha = clamp(combined, 0.0, 1.0) * uShadowOpacity;
+          gl_FragColor = vec4(0.0, 0.0, 0.0, alpha);
+        }
+      `,
       transparent: true,
       depthWrite: false,
       side: THREE.FrontSide
     });
-    this.shadowPlane = new THREE.Mesh(circleGeometry, shadowPlaneMat);
+    this.shadowPlane = new THREE.Mesh(shadowGeometry, shadowPlaneMat);
     this.shadowPlane.name = 'base_plate_shadow';
+    this.shadowPlane.position.set(offsetX, 0, offsetZ);
     this.shadowPlane.scale.y = -1;
     this.shadowPlane.renderOrder = 1;
     this.shadowPlane.castShadow = false;
@@ -872,55 +1105,97 @@ class ContactShadowFloor {
     this.blurCamera.position.set(0, 0, 0.5);
     this.blurCamera.lookAt(0, 0, 0);
 
-    // 5. 그림자 캡처용 Orthographic 카메라 (바닥 중심에서 위(+Y)를 바라봄)
+    // 5. 그림자 캡처용 Orthographic 카메라 (바닥 중심/오프셋에서 위(+Y)를 바라봄)
     this.shadowCamera = new THREE.OrthographicCamera(
-      -size / 2,
-      size / 2,
-      size / 2,
-      -size / 2,
+      -shadowRadius,
+      shadowRadius,
+      shadowRadius,
+      -shadowRadius,
       0,
-      2.0
+      this.resolvedShadowFar
     );
+    this.shadowCamera.position.set(offsetX, 0, offsetZ);
     this.shadowCamera.rotation.x = Math.PI / 2;
     this.group.add(this.shadowCamera);
 
-    // 6. webgl_shadow_contact 전용 DepthMaterial (darkness 제어)
+    // 6. 거리 비례 4-Band (RGBA) DepthMaterial (중간~상공에서 blur_min 코어 완전 제거 + depthTest로 바닥 밀착 우선 보존)
     this.depthMaterial = new THREE.MeshDepthMaterial();
-    this.depthMaterial.userData.darkness = { value: darkness };
+    this.depthMaterial.userData.shadowFalloff = { value: shadowFalloff };
+    this.depthMaterial.userData.blurFalloff = { value: blurFalloff };
     this.depthMaterial.onBeforeCompile = (shader) => {
-      shader.uniforms.darkness = this.depthMaterial.userData.darkness;
+      shader.uniforms.shadowFalloff = this.depthMaterial.userData.shadowFalloff;
+      shader.uniforms.blurFalloff = this.depthMaterial.userData.blurFalloff;
       shader.fragmentShader = /* glsl */ `
-        uniform float darkness;
+        uniform float shadowFalloff;
+        uniform float blurFalloff;
         ${shader.fragmentShader.replace(
           'gl_FragColor = vec4( vec3( 1.0 - fragCoordZ ), opacity );',
-          'gl_FragColor = vec4( vec3( 0.0 ), ( 1.0 - fragCoordZ ) * darkness );'
+          `float distNorm = clamp( fragCoordZ, 0.0, 1.0 );
+          float baseAlpha = pow( max( 0.0, 1.0 - distNorm ), shadowFalloff );
+          float blurT = clamp( pow( distNorm, blurFalloff ), 0.0, 1.0 );
+          float s = blurT * 3.0;
+          float w0 = max( 0.0, 1.0 - abs( s - 0.0 ) );
+          float w1 = max( 0.0, 1.0 - abs( s - 1.0 ) );
+          float w2 = max( 0.0, 1.0 - abs( s - 2.0 ) );
+          float w3 = max( 0.0, 1.0 - abs( s - 3.0 ) );
+          gl_FragColor = vec4( baseAlpha * w0, baseAlpha * w1, baseAlpha * w2, baseAlpha * w3 );`
         )}
       `;
     };
-    this.depthMaterial.depthTest = false;
-    this.depthMaterial.depthWrite = false;
+    this.depthMaterial.depthTest = true;
+    this.depthMaterial.depthWrite = true;
+    this.depthMaterial.transparent = false;
+    this.depthMaterial.blending = THREE.NoBlending;
+    this.depthMaterial.side = THREE.DoubleSide;
 
-    // 7. 수평 / 수직 블러 셰이더 머티리얼
-    this.horizontalBlurMaterial = new THREE.ShaderMaterial(HorizontalBlurShader);
-    this.horizontalBlurMaterial.depthTest = false;
+    // 7. 4-Band 독립 반경 수평/수직 블러 셰이더 머티리얼 (A 채널 보존을 위해 NoBlending 강제)
+    this.horizontalBlurMaterial = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.clone(contactShadowHorizontalBlurShader.uniforms),
+      vertexShader: contactShadowHorizontalBlurShader.vertexShader,
+      fragmentShader: contactShadowHorizontalBlurShader.fragmentShader,
+      transparent: false,
+      blending: THREE.NoBlending,
+      depthTest: false,
+      depthWrite: false
+    });
 
-    this.verticalBlurMaterial = new THREE.ShaderMaterial(VerticalBlurShader);
-    this.verticalBlurMaterial.depthTest = false;
+    this.verticalBlurMaterial = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.clone(contactShadowVerticalBlurShader.uniforms),
+      vertexShader: contactShadowVerticalBlurShader.vertexShader,
+      fragmentShader: contactShadowVerticalBlurShader.fragmentShader,
+      transparent: false,
+      blending: THREE.NoBlending,
+      depthTest: false,
+      depthWrite: false
+    });
   }
 
-  private blurShadow(renderer: THREE.WebGLRenderer, amount: number) {
+  private blurShadow(renderer: THREE.WebGLRenderer, scale: number) {
     this.blurPlane.visible = true;
+    const k = (scale * 1.25) / 256.0;
 
+    // 수평 블러 (4-Band 독립 반경)
     this.blurPlane.material = this.horizontalBlurMaterial;
     this.horizontalBlurMaterial.uniforms.tDiffuse.value = this.renderTarget.texture;
-    this.horizontalBlurMaterial.uniforms.h.value = (amount * 1) / 256;
+    this.horizontalBlurMaterial.uniforms.hStep.value.set(
+      this.blurBands.x * k,
+      this.blurBands.y * k,
+      this.blurBands.z * k,
+      this.blurBands.w * k
+    );
 
     renderer.setRenderTarget(this.renderTargetBlur);
     renderer.render(this.blurPlane, this.blurCamera);
 
+    // 수직 블러 (4-Band 독립 반경)
     this.blurPlane.material = this.verticalBlurMaterial;
     this.verticalBlurMaterial.uniforms.tDiffuse.value = this.renderTargetBlur.texture;
-    this.verticalBlurMaterial.uniforms.v.value = (amount * 1) / 256;
+    this.verticalBlurMaterial.uniforms.vStep.value.set(
+      this.blurBands.x * k,
+      this.blurBands.y * k,
+      this.blurBands.z * k,
+      this.blurBands.w * k
+    );
 
     renderer.setRenderTarget(this.renderTarget);
     renderer.render(this.blurPlane, this.blurCamera);
@@ -936,13 +1211,11 @@ class ContactShadowFloor {
   ) {
     if (!renderer || !scene || !modelGroup) return;
 
+    // 기준 shadowFar 유지 (수동 설정 또는 로드 시 1회 측정된 로봇 높이 기반) + 그룹 스케일 보정만 반영
     const scaleY = Math.max(0.001, this.group.scale.y);
-    const modelBox = new THREE.Box3().setFromObject(modelGroup);
-    const modelSize = new THREE.Vector3();
-    modelBox.getSize(modelSize);
-    const dynamicHeight = Math.max(0.5, (modelSize.length() * 1.2) / scaleY);
-    if (Math.abs(this.shadowCamera.far - dynamicHeight) > 0.01) {
-      this.shadowCamera.far = dynamicHeight;
+    const targetFar = Math.max(0.25, this.resolvedShadowFar / scaleY);
+    if (Math.abs(this.shadowCamera.far - targetFar) > 0.005) {
+      this.shadowCamera.far = targetFar;
       this.shadowCamera.updateProjectionMatrix();
     }
 
@@ -979,9 +1252,11 @@ class ContactShadowFloor {
 
     scene.overrideMaterial = null;
 
-    if (this.blurAmount > 0) {
-      this.blurShadow(renderer, this.blurAmount);
-      this.blurShadow(renderer, this.blurAmount * 0.4);
+    // 3단계 캐스케이드 가우시안 블러 (얇은 상공 파츠의 큰 blurMax에서도 고스팅/줄무늬 없이 매끄러운 확산)
+    if (this.blurBands.x > 0 || this.blurBands.w > 0) {
+      this.blurShadow(renderer, 0.28);
+      this.blurShadow(renderer, 0.56);
+      this.blurShadow(renderer, 0.90);
     }
 
     renderer.setRenderTarget(prevTarget);
@@ -1121,16 +1396,7 @@ class ThreeViewerEngine {
       targetTitle,
       visuals: {
         debug: false,
-        base_plate: {
-          enabled: true,
-          target: "base_body_joint",
-          radius: 2.5,
-          shadow_blur: 0.5,
-          shadow_darkness: 1,
-          shadow_opacity: 1,
-          plane_color: "#ffffff",
-          plane_opacity: 1
-        },
+        base_plate: { ...DEFAULT_BASE_PLATE_CONFIG },
         joint_rings: { enabled: true, color: "#00e600", radius: 0.35, tube: 0.02, opacity: 1.0 },
         cables: { ...DEFAULT_CABLES_CONFIG },
         collision: { ...DEFAULT_COLLISION_CONFIG }
@@ -1421,6 +1687,7 @@ class ThreeViewerEngine {
       if (data.joints) traverse(data.joints);
     }
 
+    config.base_plate = { ...DEFAULT_BASE_PLATE_CONFIG };
     if (data.visuals) {
       if (data.visuals.base_plate) Object.assign(config.base_plate, data.visuals.base_plate);
       if (data.visuals.joint_rings) Object.assign(config.joint_rings, data.visuals.joint_rings);
@@ -1482,7 +1749,7 @@ class ThreeViewerEngine {
 
   // ============== SCENE GEN & VISUALS ==============
 
-  private createBaseContactShadow(parentObj: THREE.Object3D, config: any) {
+  private createBaseContactShadow(parentObj: THREE.Object3D, config: any, autoShadowFar = 0) {
     if (this.contactShadowFloor) {
       this.contactShadowFloor.dispose();
       this.contactShadowFloor = null;
@@ -1490,7 +1757,7 @@ class ThreeViewerEngine {
     this.contactShadowTargetJoint = null;
     if (!config || !config.enabled || !this.scene) return;
 
-    this.contactShadowFloor = new ContactShadowFloor(config);
+    this.contactShadowFloor = new ContactShadowFloor(config, autoShadowFar, this.renderer ?? undefined);
     this.contactShadowTargetJoint = parentObj;
 
     // 부모 노드의 축소 스케일 왜곡을 차단하기 위해 scene 직속에 독립 배치 (스케일 1.0 유지)
@@ -1735,7 +2002,13 @@ class ThreeViewerEngine {
               const found = model.getObjectByName(pConf.target);
               if (found) targetObj = found;
             }
-            this.createBaseContactShadow(targetObj, pConf);
+            model.updateMatrixWorld(true);
+            const normalizedBox = new THREE.Box3().setFromObject(model);
+            const floorWorldPos = new THREE.Vector3();
+            targetObj.getWorldPosition(floorWorldPos);
+            const robotHeight = Math.max(0.25, normalizedBox.max.y - floorWorldPos.y);
+            const autoShadowFar = Math.max(0.4, robotHeight * 1.15);
+            this.createBaseContactShadow(targetObj, pConf, autoShadowFar);
           }
 
           this.JOINT_CONFIG.forEach(config => {
