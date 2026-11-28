@@ -64,7 +64,7 @@ export default function Overlay() {
   return (
     <div
       id="overlay"
-      className={`absolute inset-0 w-full h-full bg-gradient-to-br from-[rgba(255,240,235,0.3)] via-[rgba(255,255,255,0.2)] to-[rgba(245,235,255,0.3)] flex justify-center items-center flex-col px-4 py-6 z-[999] backdrop-blur-[5px] backdrop-saturate-0 backdrop-contrast-200 transition-opacity duration-500 ease-in-out ${showHelp ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+      className={`absolute inset-0 w-full h-full bg-surface-muted flex justify-center items-center flex-col px-4 py-6 z-[999] backdrop-blur-[5px] backdrop-saturate-0 backdrop-contrast-200 transition-opacity duration-500 ease-in-out ${showHelp ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
     >
       <div className="w-full max-w-[390px] flex flex-col items-center gap-4">
         {/* Top Widget Header */}
