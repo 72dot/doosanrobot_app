@@ -15,7 +15,7 @@ export default function Page() {
         .material-symbols-outlined {
           font-size: unset !important;
           vertical-align: middle;
-          font-variation-settings: 'wght' 300, 'GRAD' 200;
+          font-variation-settings: 'wght' 500, 'GRAD' 200;
         }
       `}} />
       <ClientViewer modelName={null} />

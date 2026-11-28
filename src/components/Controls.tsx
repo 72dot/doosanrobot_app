@@ -56,12 +56,12 @@ export default function Controls() {
 
         return (
           <div key={joint.id} className="control-row relative pt-[20px]">
-            <div className="ctrl-label absolute top-0 left-[5px] text-[var(--color1)] text-[0.7rem] font-bold pointer-events-none drop-shadow-[0_0_2px_rgba(255,255,255,1)] whitespace-nowrap">
+            <div className="ctrl-label absolute top-0 left-[5px] text-hd-primary text-[0.7rem] font-bold pointer-events-none drop-shadow-[0_0_2px_rgba(255,255,255,1)] whitespace-nowrap">
               {joint.label.replace(/_/g, ' ').toUpperCase()}
             </div>
             <div className="control-group flex gap-0 rounded-[10px] border border-white/30 shadow-[0_8px_32px_rgba(0,0,0,0.1),_inset_0_1px_0_rgba(255,255,255,0.5)] bg-gradient-to-br from-[rgba(255,240,235,0.3)] via-[rgba(255,255,255,0.2)] to-[rgba(245,235,255,0.3)] backdrop-blur-[10px] backdrop-saturate-[1.2]">
               <div 
-                className={`ctrl-btn w-[30px] h-[30px] text-[var(--color1)] text-[1.2rem] cursor-pointer flex justify-center items-center transition-opacity transition-colors border-r border-[#eee] ${minusDisabled ? 'opacity-30 cursor-not-allowed' : ''}`}
+                className={`ctrl-btn w-[30px] h-[30px] text-hd-primary text-[1.2rem] cursor-pointer flex justify-center items-center transition-opacity transition-colors border-r border-border-subtle ${minusDisabled ? 'opacity-30 cursor-not-allowed' : ''}`}
                 onMouseDown={(e) => handlePress(e, joint.id, -1, minusDisabled)}
                 onMouseUp={(e) => handleRelease(e, joint.id)}
                 onMouseLeave={(e) => handleRelease(e, joint.id)}
@@ -69,10 +69,10 @@ export default function Controls() {
                 onTouchEnd={(e) => handleRelease(e, joint.id)}
                 onTouchCancel={(e) => handleRelease(e, joint.id)}
               >
-                <span className="material-symbols-outlined text-[var(--color4)] mt-[-3px]">rotate_right</span>
+                <span className="material-symbols-outlined text-hd-gray mt-[-3px]">rotate_right</span>
               </div>
               <div 
-                className={`ctrl-btn w-[30px] h-[30px] text-[var(--color1)] text-[1.2rem] cursor-pointer flex justify-center items-center transition-opacity transition-colors border-l border-[#f0f0f0] ${plusDisabled ? 'opacity-30 cursor-not-allowed' : ''}`}
+                className={`ctrl-btn w-[30px] h-[30px] text-hd-primary text-[1.2rem] cursor-pointer flex justify-center items-center transition-opacity transition-colors border-l border-border-subtle ${plusDisabled ? 'opacity-30 cursor-not-allowed' : ''}`}
                 onMouseDown={(e) => handlePress(e, joint.id, 1, plusDisabled)}
                 onMouseUp={(e) => handleRelease(e, joint.id)}
                 onMouseLeave={(e) => handleRelease(e, joint.id)}
@@ -80,7 +80,7 @@ export default function Controls() {
                 onTouchEnd={(e) => handleRelease(e, joint.id)}
                 onTouchCancel={(e) => handleRelease(e, joint.id)}
               >
-                <span className="material-symbols-outlined text-[var(--color4)] mt-[-3px]">rotate_left</span>
+                <span className="material-symbols-outlined text-hd-gray mt-[-3px]">rotate_left</span>
               </div>
             </div>
           </div>

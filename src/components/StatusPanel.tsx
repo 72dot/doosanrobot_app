@@ -36,31 +36,23 @@ export default function StatusPanel() {
           <span id="val-zoom">{Math.round(zoom)}</span>%
         </div>
         <div>
-          <span 
-            className="px-[6px] py-[1.5px] rounded-[4px] font-bold text-[0.62rem] tracking-wider flex items-center gap-[4px] transition-all duration-200"
-            style={{
-              width: 'fit-content',
-              backgroundColor: robotStatus === 'COLLISION' 
-                ? 'rgba(255, 59, 48, 0.22)' 
-                : (robotStatus === 'LIMIT' ? 'rgba(255, 159, 10, 0.22)' : 'rgba(0, 161, 65, 0.22)'),
-              color: robotStatus === 'COLLISION' 
-                ? '#ff453a' 
-                : (robotStatus === 'LIMIT' ? '#ff9f0a' : '#00a141'),
-              border: `1px solid ${robotStatus === 'COLLISION' 
-                ? 'rgba(255, 69, 58, 0.6)' 
-                : (robotStatus === 'LIMIT' ? 'rgba(255, 159, 10, 0.6)' : 'rgba(0, 161, 65, 0.6)')}`
-            }}
+          <span
+            className={`w-fit px-[6px] py-[1.5px] rounded-[4px] font-bold text-[0.62rem] tracking-wider flex items-center gap-[4px] border transition-all duration-200 ${
+              robotStatus === 'COLLISION'
+                ? 'bg-status-error/20 text-status-error border-status-error/60'
+                : robotStatus === 'LIMIT'
+                  ? 'bg-status-warn/20 text-status-warn border-status-warn/60'
+                  : 'bg-hd-primary/20 text-hd-primary border-hd-primary/60'
+            }`}
           >
-            <span 
-              className="w-[5px] h-[5px] rounded-full inline-block"
-              style={{
-                backgroundColor: robotStatus === 'COLLISION' 
-                  ? '#ff453a' 
-                  : (robotStatus === 'LIMIT' ? '#ff9f0a' : '#00a141'),
-                boxShadow: `0 0 6px ${robotStatus === 'COLLISION' 
-                  ? '#ff453a' 
-                  : (robotStatus === 'LIMIT' ? '#ff9f0a' : '#00a141')}`
-              }}
+            <span
+              className={`w-[5px] h-[5px] rounded-full inline-block ${
+                robotStatus === 'COLLISION'
+                  ? 'bg-status-error shadow-[0_0_6px_var(--color-status-error)]'
+                  : robotStatus === 'LIMIT'
+                    ? 'bg-status-warn shadow-[0_0_6px_var(--color-status-warn)]'
+                    : 'bg-hd-primary shadow-[0_0_6px_var(--color-hd-primary)]'
+              }`}
             />
             {robotStatus}
           </span>

@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   title: "HD HYUNDAI ROBOTICS | ROBOT VIEWER",
   description: "HD Hyundai Robotics : Gyro Interaction System",
   icons: {
-    icon: "/img/hdrobotics_symbol.svg",
+    icon: "https://72dot.com/viewer/img/hdrobotics_symbol.svg",
   },
 };
 

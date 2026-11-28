@@ -2,29 +2,48 @@
 
 @font-face {
   font-family: 'HYUNDAI';
-  src: url('/fonts/HYUNDAI.woff2') format('woff2');
+  src: url('https://72dot.com/viewer/fonts/HYUNDAI.woff2') format('woff2');
 }
 
 @font-face {
   font-family: 'HYUNDAI';
   font-weight: bold;
-  src: url('/fonts/HYUNDAIBold.woff2') format('woff2');
+  src: url('https://72dot.com/viewer/fonts/HYUNDAIBold.woff2') format('woff2');
+}
+
+@theme inline {
+  --color-hd-primary: var(--color1);
+  --color-hd-primary-dark: #008a37;
+  --color-hd-primary-deep: #006828;
+  --color-hd-secondary: var(--color2);
+  --color-hd-bg: var(--color3);
+  --color-hd-gray: var(--color4);
+  --color-hd-light: var(--color5);
+  --color-hd-blue: var(--color6);
+  --color-status-error: #ff453a;
+  --color-status-warn: #ff9f0a;
+  --color-surface-muted: #f4f6f8;
+  --color-surface-muted-hover: #edf0f4;
+  --color-border-subtle: #eeeeee;
+  --color-ink-dark: #1e242c;
+  --font-hyundai: "HYUNDAI", sans-serif;
 }
 
 :root {
   /* Tailwind v4 Config */
-  --color-color1: var(--color1);
-  --color-color2: var(--color2);
-  --color-color3: var(--color3);
-  --color-color4: var(--color4);
-  --color-color5: var(--color5);
-  --font-hyundai: "HYUNDAI", sans-serif;
+  --color-hd-primary: var(--color1);
+  --color-hd-secondary: var(--color2);
+  --color-hd-bg: var(--color3);
+  --color-hd-gray: var(--color4);
+  --color-hd-light: var(--color5);
+  --color-hd-blue: var(--color6);
   /* Standard CSS Variables */
   --color1: #00a141;
   --color2: #00ff24;
   --color3: #ffffff;
   --color4: #999;
   --color5: #ccfdd1;
+  --color6: #0f2f82;
 }
 
 body {

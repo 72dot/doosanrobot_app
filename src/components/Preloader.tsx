@@ -76,10 +76,10 @@ export default function Preloader() {
           id="preloader-bg-counter"
           className="absolute inset-0 flex items-center justify-center text-[8rem] font-bold text-[var(--color2)] z-10 opacity-70 pointer-events-none leading-[1em] glow-triple-text"
         >
-          <div className="ticker-window transition-opacity duration-200" style={{ opacity: h === 0 ? 0 : 1 }}>
+          <div className={`ticker-window transition-opacity duration-200 ${h === 0 ? 'opacity-0' : 'opacity-100'}`}>
             <ul className="ticker-strip" style={{ transform: `translateY(-${h}em)` }}><li></li><li>1</li></ul>
           </div>
-          <div className="ticker-window transition-opacity duration-200" style={{ opacity: h === 0 && t === 0 ? 0 : 1 }}>
+          <div className={`ticker-window transition-opacity duration-200 ${h === 0 && t === 0 ? 'opacity-0' : 'opacity-100'}`}>
             <ul className="ticker-strip" style={{ transform: `translateY(-${t}em)` }}>
               {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => <li key={n}>{n}</li>)}
             </ul>
