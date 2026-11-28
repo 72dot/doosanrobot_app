@@ -69,7 +69,7 @@ export default function Overlay() {
       <div className="w-full max-w-[390px] flex flex-col items-center gap-4">
         {/* Top Widget Header */}
         <header className="w-full flex items-center gap-3 px-1">
-          <div className="w-11 h-11 rounded-2xl bg-white shadow-[0_8px_20px_-6px_rgba(18,28,45,0.1)] border border-border-subtle flex items-center justify-center text-hd-primary shrink-0">
+          <div className="w-11 h-11 rounded-2xl bg-white/95 shadow-[0_20px_40px_-12px_rgba(18,28,45,0.12),0_2px_8px_-2px_rgba(18,28,45,0.05)] border border-white flex items-center justify-center text-hd-primary shrink-0">
             <span className="material-symbols-outlined !text-[2rem] font-semibold leading-none">question_mark</span>
           </div>
           <div className="flex flex-col text-left min-w-0">
