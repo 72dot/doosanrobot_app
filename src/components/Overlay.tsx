@@ -64,12 +64,12 @@ export default function Overlay() {
   return (
     <div
       id="overlay"
-      className={`absolute inset-0 w-full h-full bg-slate-100/60 flex justify-center items-center flex-col px-4 py-6 z-[999] backdrop-blur-[5px] backdrop-saturate-0 backdrop-contrast-200 transition-opacity duration-500 ease-in-out ${showHelp ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+      className={`absolute inset-0 w-full h-full bg-gradient-to-br from-[rgba(255,240,235,0.3)] via-[rgba(255,255,255,0.2)] to-[rgba(245,235,255,0.3)] flex justify-center items-center flex-col px-4 py-6 z-[999] backdrop-blur-[5px] backdrop-saturate-0 backdrop-contrast-200 transition-opacity duration-500 ease-in-out ${showHelp ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
     >
       <div className="w-full max-w-[390px] flex flex-col items-center gap-4">
         {/* Top Widget Header */}
         <header className="w-full flex items-center gap-3 px-1">
-          <div className="w-11 h-11 rounded-2xl bg-white/95 shadow-[0_20px_40px_-12px_rgba(18,28,45,0.12),0_2px_8px_-2px_rgba(18,28,45,0.05)] border border-white flex items-center justify-center text-hd-primary shrink-0">
+          <div className="w-11 h-11 rounded-2xl bg-white/95 border-white/30 shadow-[0_8px_32px_rgba(0,0,0,0.1),_inset_0_1px_0_rgba(255,255,255,0.5)] flex items-center justify-center text-hd-primary shrink-0">
             <span className="material-symbols-outlined !text-[2rem] font-semibold leading-none">question_mark</span>
           </div>
           <div className="flex flex-col text-left min-w-0">
@@ -88,7 +88,7 @@ export default function Overlay() {
         {/* Main Widget Card */}
         <section
           aria-label="조작 가이드"
-          className="w-full bg-white/95 rounded-[26px] p-4 shadow-[0_20px_40px_-12px_rgba(18,28,45,0.12),0_2px_8px_-2px_rgba(18,28,45,0.05)] border border-white flex flex-col gap-2"
+          className="w-full bg-white/95 rounded-[26px] p-4 border-white/30 shadow-[0_8px_32px_rgba(0,0,0,0.1),_inset_0_1px_0_rgba(255,255,255,0.5)] flex flex-col gap-2"
         >
           {GUIDE_ITEMS.map((item) => (
             <div
