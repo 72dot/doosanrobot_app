@@ -313,6 +313,26 @@ export const DEFAULT_COLLISION_CONFIG: CollisionConfig = {
   ]
 };
 
+export interface LedConfig {
+  enabled: boolean;
+  color?: string;
+  offColor?: string;
+  emissiveIntensity: number;
+  minIntensity: number;
+  blinkPeriod: number;
+  blinkMode: 'smooth' | 'step';
+}
+
+export const DEFAULT_LED_CONFIG: LedConfig = {
+  enabled: true,
+  color: '#00f0ff',
+  offColor: '#c8c8c8',
+  emissiveIntensity: 1.5,
+  minIntensity: 0.0,
+  blinkPeriod: 1.0,
+  blinkMode: 'smooth'
+};
+
 // ============================================================================
 // [물리 충돌 엔진] 로컬 삼각형 BVH + 정확한 OBB 변환 + 양방향 삼각형 교차 검사
 // ============================================================================
@@ -1333,6 +1353,10 @@ class ThreeViewerEngine {
 
   // 동적 케이블(Hose) 관리 프로퍼티
   private dynamicHoses: HighPerfDynamicHose[] = [];
+  private ledMaterials: (THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial)[] = [];
+  private activeLedConfig: LedConfig = { ...DEFAULT_LED_CONFIG };
+  private _ledOffColor = new THREE.Color('#c8c8c8');
+  private _ledBlackColor = new THREE.Color(0x000000);
   private currentModelRoot: THREE.Object3D | null = null;
   private contactShadowFloor: ContactShadowFloor | null = null;
   private contactShadowTargetJoint: THREE.Object3D | null = null;
@@ -1399,7 +1423,8 @@ class ThreeViewerEngine {
         base_plate: { ...DEFAULT_BASE_PLATE_CONFIG },
         joint_rings: { enabled: true, color: "#00e600", radius: 0.35, tube: 0.02, opacity: 1.0 },
         cables: { ...DEFAULT_CABLES_CONFIG },
-        collision: { ...DEFAULT_COLLISION_CONFIG }
+        collision: { ...DEFAULT_COLLISION_CONFIG },
+        led: { ...DEFAULT_LED_CONFIG }
       }
     };
 
@@ -1688,12 +1713,14 @@ class ThreeViewerEngine {
     }
 
     config.base_plate = { ...DEFAULT_BASE_PLATE_CONFIG };
+    config.led = { ...DEFAULT_LED_CONFIG };
     if (data.visuals) {
       if (data.visuals.base_plate) Object.assign(config.base_plate, data.visuals.base_plate);
       if (data.visuals.joint_rings) Object.assign(config.joint_rings, data.visuals.joint_rings);
       if (data.visuals.debug !== undefined) config.debug = data.visuals.debug;
       if (data.visuals.cables) Object.assign(config.cables, data.visuals.cables);
       if (data.visuals.collision) Object.assign(config.collision, data.visuals.collision);
+      if (data.visuals.led) Object.assign(config.led, data.visuals.led);
     }
     if (data.cables) {
       Object.assign(config.cables, data.cables);
@@ -2021,6 +2048,10 @@ class ThreeViewerEngine {
             }
           });
 
+          this.activeLedConfig = { ...DEFAULT_LED_CONFIG, ...(visuals.led || {}) };
+          const ledConf = this.activeLedConfig;
+          this.ledMaterials = [];
+
           model.traverse(m => {
             if ((m as THREE.Mesh).isMesh) {
               const mesh = m as THREE.Mesh;
@@ -2029,6 +2060,27 @@ class ThreeViewerEngine {
                 mesh.material = Array.isArray(mesh.material)
                   ? mesh.material.map((mMat: any) => mMat.clone())
                   : (mesh.material as THREE.Material).clone();
+              }
+              const isLedMesh = (mesh.name || '').toLowerCase().endsWith('_led');
+              if (isLedMesh && ledConf.enabled !== false && mesh.material) {
+                const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+                const offColorHex = ledConf.offColor || '#c8c8c8';
+                mats.forEach((mMat: any) => {
+                  if (mMat && (mMat.isMeshStandardMaterial || mMat.isMeshPhysicalMaterial)) {
+                    mMat.toneMapped = false;
+                    mMat.emissiveIntensity = Number(ledConf.emissiveIntensity ?? 1.5);
+                    if (ledConf.color && mMat.emissive) {
+                      mMat.emissive.set(ledConf.color);
+                      if (mMat.color) mMat.color.set(offColorHex);
+                    } else if (mMat.emissive && mMat.emissive.getHex() === 0x000000 && mMat.color) {
+                      mMat.emissive.copy(mMat.color);
+                      mMat.color.set(offColorHex);
+                    }
+                    mMat.userData = { ...(mMat.userData || {}), isLedMaterial: true };
+                    mMat.needsUpdate = true;
+                    this.ledMaterials.push(mMat);
+                  }
+                });
               }
               const mat = mesh.material as any;
               if (mesh.geometry.type === 'TorusGeometry' || mat?.type === 'ShaderMaterial' || mat?.wireframe) {
@@ -3076,6 +3128,7 @@ class ThreeViewerEngine {
       this.applyContinuousRotation();
       this.updateRingFades();
       this.updateJointAnimations();
+      this.updateLedBlink();
       // 관절 회전 직후 1프레임 지연 없이 동적 튜브 정점 버퍼 동기화
       this.updateDynamicHoses();
 
@@ -3135,7 +3188,31 @@ class ThreeViewerEngine {
     animate();
   }
 
+  private updateLedBlink() {
+    if (this.ledMaterials.length === 0) return;
+    const ledConf = this.activeLedConfig;
+    if (ledConf.enabled === false) return;
+    const maxIntensity = Number(ledConf.emissiveIntensity ?? 1.5);
+    const minIntensity = Number(ledConf.minIntensity ?? 0.0);
+    const period = Math.max(0.05, Number(ledConf.blinkPeriod ?? 1.0));
+    const t = (performance.now() * 0.001) % period;
+    const phase = (t / period) * Math.PI * 2;
+    const factor = ledConf.blinkMode === 'step'
+      ? (t < period * 0.5 ? 1.0 : 0.0)
+      : 0.5 * (1 - Math.cos(phase));
+    const intensity = minIntensity + (maxIntensity - minIntensity) * factor;
+    this._ledOffColor.set(ledConf.offColor || '#c8c8c8');
+    for (let i = 0; i < this.ledMaterials.length; i++) {
+      const mat = this.ledMaterials[i];
+      mat.emissiveIntensity = intensity;
+      if (mat.color) {
+        mat.color.copy(this._ledOffColor).lerp(this._ledBlackColor, factor);
+      }
+    }
+  }
+
   public stopAnimationLoop() {
+    this.ledMaterials = [];
     this.glitchEndTime = 0;
     this.wasLimitOrCollisionActive = false;
     if (this.viewerGlitchEffect) this.viewerGlitchEffect.setActive(false);
