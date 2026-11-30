@@ -1933,8 +1933,8 @@ class ThreeViewerEngine {
           env => {
             env.mapping = THREE.EquirectangularReflectionMapping;
             this.scene!.environment = env;
-            // 환경광(IBL) 과다로 인해 섀도우가 씻겨나가지 않도록 강도 제어 (기본 1.0 → 0.45)
-            (this.scene as any).environmentIntensity = 0.45;
+            // 환경광(IBL) 과다로 인해 섀도우가 씻겨나가지 않도록 강도 제어 (기본값 0.45, visuals.environmentIntensity로 제어 가능)
+            (this.scene as any).environmentIntensity = Number(this.configUrlParams?.visuals?.environmentIntensity ?? 0.45);
             if (cb) cb(100);
             resolve();
           },
@@ -2025,9 +2025,13 @@ class ThreeViewerEngine {
             if ((m as THREE.Mesh).isMesh) {
               const mesh = m as THREE.Mesh;
               if (mesh.name && mesh.name.startsWith('base_plate')) return;
-              if (mesh.material) mesh.material = (mesh.material as THREE.Material).clone();
+              if (mesh.material) {
+                mesh.material = Array.isArray(mesh.material)
+                  ? mesh.material.map((mMat: any) => mMat.clone())
+                  : (mesh.material as THREE.Material).clone();
+              }
               const mat = mesh.material as any;
-              if (mesh.geometry.type === 'TorusGeometry' || mat.type === 'ShaderMaterial' || mat.wireframe) {
+              if (mesh.geometry.type === 'TorusGeometry' || mat?.type === 'ShaderMaterial' || mat?.wireframe) {
                 mesh.castShadow = false; mesh.receiveShadow = false;
               } else {
                 mesh.castShadow = true; mesh.receiveShadow = true;
@@ -2037,20 +2041,6 @@ class ThreeViewerEngine {
                   } else {
                     mat.shadowSide = THREE.BackSide;
                   }
-                }
-                if (mat.isMeshStandardMaterial || mat.isMeshPhysicalMaterial) {
-                  const matName = (mat.name || '').toLowerCase();
-                  const nodeName = (mesh.name || '').toLowerCase();
-                  const isMetal = matName.includes('metal') || matName.includes('steel') || matName.includes('chrome') || matName.includes('joint') || nodeName.includes('shaft') || nodeName.includes('bolt');
-                  if (isMetal) {
-                    mat.metalness = 0.85;
-                    mat.roughness = 0.25;
-                  } else {
-                    mat.metalness = 0.05;
-                    mat.roughness = 0.55;
-                  }
-                  mat.envMapIntensity = 0.6;
-                  mat.needsUpdate = true;
                 }
               }
             }
