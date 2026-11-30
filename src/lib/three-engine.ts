@@ -327,8 +327,8 @@ export const DEFAULT_LED_CONFIG: LedConfig = {
   enabled: true,
   color: '#00f0ff',
   offColor: '#c8c8c8',
-  emissiveIntensity: 1.5,
-  minIntensity: 0.0,
+  emissiveIntensity: 1.0,
+  minIntensity: 0.2,
   blinkPeriod: 1.0,
   blinkMode: 'smooth'
 };
