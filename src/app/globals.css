@@ -1,57 +1,41 @@
 @import "tailwindcss";
 
 @font-face {
-  font-family: 'HYUNDAI';
-  src: url('https://72dot.com/viewer/fonts/HYUNDAI.woff2') format('woff2');
+  font-family: 'SCDream';
+  src: url('https://72dot.com/viewer/fonts/SCDream4.otf-subset.woff2') format('woff2');
+  font-style: normal;
 }
 
 @font-face {
-  font-family: 'HYUNDAI';
+  font-family: 'SCDream';
   font-weight: bold;
-  src: url('https://72dot.com/viewer/fonts/HYUNDAIBold.woff2') format('woff2');
+  src: url('https://72dot.com/viewer/fonts/SCDream7.otf-subset.woff2') format('woff2');
+  font-style: normal;
 }
 
 @theme inline {
-  --color-hd-primary: var(--color1);
-  --color-hd-primary-dark: #008a37;
-  --color-hd-primary-deep: #006828;
-  --color-hd-secondary: var(--color2);
-  --color-hd-bg: var(--color3);
-  --color-hd-gray: var(--color4);
-  --color-hd-light: var(--color5);
-  --color-hd-blue: var(--color6);
+  --font-sans: "SCDream", sans-serif;
+  --color-doosan-primary: #0080d1;
+  --color-doosan-secondary: #00f0ff;
+  --color-doosan-bg: #ffffff;
+  --color-doosan-gray: #999;
+  --color-doosan-light: #ccf2fd;
+  --color-doosan-blue: #265cb2;
   --color-status-error: #ff453a;
   --color-status-warn: #ff9f0a;
   --color-surface-muted: #f4f6f8;
-  --color-surface-muted-hover: #edf0f4;
+  --color-led-off: #c8c8c8;
+  --color-glass: #edf7f6;
   --color-border-subtle: #eeeeee;
-  --color-ink-dark: #1e242c;
-  --font-hyundai: "HYUNDAI", sans-serif;
-}
-
-:root {
-  /* Tailwind v4 Config */
-  --color-hd-primary: var(--color1);
-  --color-hd-secondary: var(--color2);
-  --color-hd-bg: var(--color3);
-  --color-hd-gray: var(--color4);
-  --color-hd-light: var(--color5);
-  --color-hd-blue: var(--color6);
-  /* Standard CSS Variables */
-  --color1: #00a141;
-  --color2: #00ff24;
-  --color3: #ffffff;
-  --color4: #999;
-  --color5: #ccfdd1;
-  --color6: #0f2f82;
+  --shadow-glass: rgba(0, 0, 0, 0.1) 0px 8px 32px, rgba(255, 255, 255, 0.5) 0px 1px 0px inset;
 }
 
 body {
   margin: 0;
   overflow: hidden;
-  font-family: "HYUNDAI", sans-serif;
+  font-family: "SCDream", sans-serif;
   font-style: normal;
-  background-color: var(--color3);
+  background-color: var(--color-doosan-bg);
   /* User-requested rules to prevent zooming and selections */
   touch-action: pan-x pan-y;
   -webkit-text-size-adjust: 100%;
@@ -105,17 +89,17 @@ canvas:not(.hidden) {
 
 /* SVG 원형 바 전용 글로우 */
 .glow-triple {
-    filter: drop-shadow(0 0 3px var(--color5)) drop-shadow(0 0 3px var(--color5)) drop-shadow(0 0 3px var(--color5)) !important;
+    filter: drop-shadow(0 0 3px var(--color-doosan-light)) drop-shadow(0 0 3px var(--color-doosan-light)) drop-shadow(0 0 3px var(--color-doosan-light)) !important;
 }
 
 /* 카운터 텍스트 전용 글로우 */
 .glow-triple-text {
-    text-shadow: 0 0 6px var(--color5), 0 0 6px var(--color5), 0 0 6px var(--color5), 0 0 6px var(--color5), 0 0 6px var(--color5), 0 0 6px var(--color5) !important;
+    text-shadow: 0 0 6px var(--color-doosan-light), 0 0 6px var(--color-doosan-light), 0 0 6px var(--color-doosan-light), 0 0 6px var(--color-doosan-light), 0 0 6px var(--color-doosan-light), 0 0 6px var(--color-doosan-light) !important;
 }
 
 .loader-circle {
   fill: none;
-  stroke: var(--color2);
+  stroke: var(--color-doosan-secondary);
   stroke-width: 10px;
   stroke-opacity: 0.5;
   stroke-linecap: butt;
@@ -141,7 +125,7 @@ canvas:not(.hidden) {
     inset: -2px;
     border-radius: 9999px;
     padding: 2px;
-    background: conic-gradient(from var(--border-angle), transparent 0%, transparent 80%, var(--color3) 90%, var(--color3) 96%);
+    background: conic-gradient(from var(--border-angle), transparent 0%, transparent 80%, var(--color-doosan-bg) 90%, var(--color-doosan-bg) 96%);
     pointer-events: none;
     animation: rotateBorder 2s linear infinite;
     z-index: 1;
@@ -152,7 +136,7 @@ canvas:not(.hidden) {
     position: absolute;
     inset: -2px;
     border-radius: 9999px;
-    background: conic-gradient(from var(--border-angle), transparent 0%, transparent 70%, var(--color2) 80%, var(--color5) 95%, var(--color5) 100%);
+    background: conic-gradient(from var(--border-angle), transparent 0%, transparent 70%, var(--color-doosan-secondary) 80%, var(--color-doosan-light) 95%, var(--color-doosan-light) 100%);
     filter: blur(2px);
     pointer-events: none;
     animation: rotateBorder 2s linear infinite;

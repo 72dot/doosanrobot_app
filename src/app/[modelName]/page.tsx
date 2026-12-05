@@ -2,9 +2,9 @@ import ClientViewer from '@/components/ClientViewer';
 import { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'HD HYUNDAI ROBOTICS | PRODUCT VIEWER',
+  title: 'DOOSAN ROBOTICS | ROBOT VIEWER',
   icons: {
-    icon: '/img/hdrobotics_symbol.svg',
+    icon: '/img/doosan_symbol.svg',
   },
 };
 

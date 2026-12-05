@@ -30,9 +30,9 @@ export default function Header() {
   }, [isStarted, configTitle]);
 
   return (
-    <div id="hdrobotics-logo" className="flex items-center absolute top-0 left-[20px] pointer-events-none z-[100] h-[60px]">
-      <img src="/img/hdrobotics_logo.svg" className="h-[30px]" alt="HD Hyundai Robotics" />
-      <span ref={titleRef} id="model-title" className="m-0 ml-[15px] text-[1.65rem] font-bold text-[var(--color1)] relative top-[2px]"></span>
+    <div id="doosan-logo" className="flex items-center absolute top-0 left-[20px] pointer-events-none z-[100] h-[60px]">
+      <img src="/img/doosan_logo.svg" className="h-[16px]" alt="Doosan Robotics" />
+      <span ref={titleRef} id="model-title" className="m-0 ml-[10px] text-[1.65rem] font-bold text-[var(--color-doosan-primary)] relative top-[2px]"></span>
     </div>
   );
 }

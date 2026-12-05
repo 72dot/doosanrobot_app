@@ -8,16 +8,15 @@ import {
   EffectComposer as PPComposer,
   RenderPass as PPRenderPass,
   EffectPass as PPEffectPass,
-  OutlineEffect as PPOutlineEffect,
   SMAAEffect as PPSMAAEffect,
   Effect,
-  BlendFunction,
-  KernelSize
+  BlendFunction
 } from 'postprocessing';
 import { getDracoLoader } from './draco-loader';
 import gsap from 'gsap';
 import { useViewerStore, JointConfig, JointTelemetry } from '@/store/useViewerStore';
 import { triggerHaptic } from './haptic-utils';
+import { resolveCssColor } from './color-utils';
 
 const toRad = (deg: number) => deg * (Math.PI / 180);
 const toDeg = (rad: number) => rad * (180 / Math.PI);
@@ -231,7 +230,7 @@ export const DEFAULT_BASE_PLATE_CONFIG: BasePlateConfig = {
   shadow_falloff: 1.3,
   shadow_darkness: 1.0,
   shadow_opacity: 1,
-  plane_color: "#ffffff",
+  plane_color: "var(--color-doosan-bg)",
   plane_opacity: 1
 };
 
@@ -244,6 +243,24 @@ export const DEFAULT_CABLES_CONFIG: CablesConfig = {
   tubularSegments: 32,
   radialSegments: 16,
   tension: 0.45,
+  items: []
+};
+
+export interface PistonItemConfig {
+  id?: string;
+  anchorA?: string;
+  anchorB?: string;
+  start?: string;
+  end?: string;
+}
+
+export interface PistonsConfig {
+  enabled: boolean;
+  items?: PistonItemConfig[];
+}
+
+export const DEFAULT_PISTONS_CONFIG: PistonsConfig = {
+  enabled: true,
   items: []
 };
 
@@ -297,8 +314,8 @@ export const DEFAULT_COLLISION_CONFIG: CollisionConfig = {
   binarySearchSteps: 8,
   safetyMarginDeg: 0.3,
   cascadingAutoClamp: true,
-  limitReachColor: '#ff9f0a',
-  collisionStopColor: '#ff3b30',
+  limitReachColor: 'var(--color-status-error)',
+  collisionStopColor: 'var(--color-status-warn)',
   pairs: [
     ['arm_frame_joint', 'lower_joint'],
     ['arm_frame_joint', 'base_joint'],
@@ -325,8 +342,8 @@ export interface LedConfig {
 
 export const DEFAULT_LED_CONFIG: LedConfig = {
   enabled: true,
-  color: '#00f0ff',
-  offColor: '#c8c8c8',
+  color: "var(--color-doosan-secondary)",
+  offColor: "var(--color-led-off)",
   emissiveIntensity: 1.0,
   minIntensity: 0.2,
   blinkPeriod: 1.0,
@@ -839,6 +856,99 @@ class HighPerfDynamicHose {
   }
 }
 
+/**
+ * 슬라이더-크랭크 / 텔레스코픽 유압 피스톤 동축 추적 링크
+ */
+class DynamicPistonLink {
+  public readonly id: string;
+  private readonly anchorA: THREE.Object3D;
+  private readonly anchorB: THREE.Object3D;
+  private readonly restQuatA = new THREE.Quaternion();
+  private readonly restQuatB = new THREE.Quaternion();
+  private readonly restDirA = new THREE.Vector3();
+  private readonly restDirB = new THREE.Vector3();
+  private readonly valid: boolean;
+
+  private readonly _worldPosA = new THREE.Vector3();
+  private readonly _worldPosB = new THREE.Vector3();
+  private readonly _invParent = new THREE.Matrix4();
+  private readonly _targetLocal = new THREE.Vector3();
+  private readonly _currDir = new THREE.Vector3();
+  private readonly _deltaQuat = new THREE.Quaternion();
+
+  constructor(options: { id: string; anchorA: THREE.Object3D; anchorB: THREE.Object3D }) {
+    this.id = options.id;
+    this.anchorA = options.anchorA;
+    this.anchorB = options.anchorB;
+
+    const parentA = this.anchorA.parent;
+    const parentB = this.anchorB.parent;
+    if (!parentA || !parentB) {
+      this.valid = false;
+      return;
+    }
+
+    parentA.updateWorldMatrix(true, false);
+    parentB.updateWorldMatrix(true, false);
+
+    this.restQuatA.copy(this.anchorA.quaternion);
+    this.restQuatB.copy(this.anchorB.quaternion);
+
+    this._worldPosA.copy(this.anchorA.position).applyMatrix4(parentA.matrixWorld);
+    this._worldPosB.copy(this.anchorB.position).applyMatrix4(parentB.matrixWorld);
+
+    this._invParent.copy(parentA.matrixWorld).invert();
+    this._targetLocal.copy(this._worldPosB).applyMatrix4(this._invParent);
+    this.restDirA.subVectors(this._targetLocal, this.anchorA.position);
+
+    this._invParent.copy(parentB.matrixWorld).invert();
+    this._targetLocal.copy(this._worldPosA).applyMatrix4(this._invParent);
+    this.restDirB.subVectors(this._targetLocal, this.anchorB.position);
+
+    if (this.restDirA.lengthSq() < 1e-10 || this.restDirB.lengthSq() < 1e-10) {
+      this.valid = false;
+      return;
+    }
+
+    this.restDirA.normalize();
+    this.restDirB.normalize();
+    this.valid = true;
+  }
+
+  public update(): void {
+    if (!this.valid) return;
+    const parentA = this.anchorA.parent;
+    const parentB = this.anchorB.parent;
+    if (!parentA || !parentB) return;
+
+    parentA.updateWorldMatrix(true, false);
+    parentB.updateWorldMatrix(true, false);
+
+    this._worldPosA.copy(this.anchorA.position).applyMatrix4(parentA.matrixWorld);
+    this._worldPosB.copy(this.anchorB.position).applyMatrix4(parentB.matrixWorld);
+
+    this._invParent.copy(parentA.matrixWorld).invert();
+    this._targetLocal.copy(this._worldPosB).applyMatrix4(this._invParent);
+    this._currDir.subVectors(this._targetLocal, this.anchorA.position);
+    if (this._currDir.lengthSq() > 1e-10) {
+      this._currDir.normalize();
+      this._deltaQuat.setFromUnitVectors(this.restDirA, this._currDir);
+      this.anchorA.quaternion.copy(this._deltaQuat).multiply(this.restQuatA);
+      this.anchorA.updateMatrixWorld(true);
+    }
+
+    this._invParent.copy(parentB.matrixWorld).invert();
+    this._targetLocal.copy(this._worldPosA).applyMatrix4(this._invParent);
+    this._currDir.subVectors(this._targetLocal, this.anchorB.position);
+    if (this._currDir.lengthSq() > 1e-10) {
+      this._currDir.normalize();
+      this._deltaQuat.setFromUnitVectors(this.restDirB, this._currDir);
+      this.anchorB.quaternion.copy(this._deltaQuat).multiply(this.restQuatB);
+      this.anchorB.updateMatrixWorld(true);
+    }
+  }
+}
+
 const contactShadowHorizontalBlurShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
@@ -1016,7 +1126,7 @@ class ContactShadowFloor {
 
     const darkness = Number(config.shadow_darkness ?? 1.0);
     this.shadowOpacity = Number(config.shadow_opacity ?? 1.0);
-    const planeColor = config.plane_color || '#ffffff';
+    const planeColor = resolveCssColor(config.plane_color, 'var(--color-doosan-bg)');
     const planeOpacity = Number(config.plane_opacity ?? 1.0);
 
     const RT_SIZE = Math.max(128, Number(config.rt_size ?? 1024));
@@ -1331,7 +1441,6 @@ class ThreeViewerEngine {
   private camera: THREE.PerspectiveCamera | null = null;
   private renderer: THREE.WebGLRenderer | null = null;
   private viewerComposer: PPComposer | null = null;
-  public viewerOutlineEffect: PPOutlineEffect | null = null;
   public viewerGlitchEffect: DigitalGlitchEffect | null = null;
   public viewerSmaaEffect: PPSMAAEffect | null = null;
   private glitchEndTime = 0;
@@ -1353,6 +1462,7 @@ class ThreeViewerEngine {
 
   // 동적 케이블(Hose) 관리 프로퍼티
   private dynamicHoses: HighPerfDynamicHose[] = [];
+  private dynamicPistons: DynamicPistonLink[] = [];
   private ledMaterials: (THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial)[] = [];
   private activeLedConfig: LedConfig = { ...DEFAULT_LED_CONFIG };
   private _ledOffColor = new THREE.Color('#c8c8c8');
@@ -1421,8 +1531,9 @@ class ThreeViewerEngine {
       visuals: {
         debug: false,
         base_plate: { ...DEFAULT_BASE_PLATE_CONFIG },
-        joint_rings: { enabled: true, color: "#00e600", radius: 0.35, tube: 0.02, opacity: 1.0 },
+        joint_rings: { enabled: true, color: "var(--color-doosan-secondary)", radius: 0.35, tube: 0.02, opacity: 1.0 },
         cables: { ...DEFAULT_CABLES_CONFIG },
+        pistons: { ...DEFAULT_PISTONS_CONFIG },
         collision: { ...DEFAULT_COLLISION_CONFIG },
         led: { ...DEFAULT_LED_CONFIG }
       }
@@ -1437,9 +1548,7 @@ class ThreeViewerEngine {
     this.camera.position.set(0, 0.5, 1.5);
     this.camera.lookAt(0, 0, 0);
 
-    const rawBgHex = typeof window !== 'undefined'
-      ? (getComputedStyle(document.documentElement).getPropertyValue('--color3').trim() || '#ffffff')
-      : '#ffffff';
+    const rawBgHex = resolveCssColor('var(--color-doosan-bg)', '#ffffff');
 
     const dpr = Math.min(window.devicePixelRatio, 2);
     this.renderer = new THREE.WebGLRenderer({
@@ -1467,22 +1576,10 @@ class ThreeViewerEngine {
     const viewerRenderPass = new PPRenderPass(this.scene, this.camera);
     this.viewerComposer.addPass(viewerRenderPass);
 
-    const outlineConf = this.configUrlParams?.visuals?.outline;
-    this.viewerOutlineEffect = new PPOutlineEffect(this.scene, this.camera, {
-      blendFunction: BlendFunction.ALPHA,
-      edgeStrength: Number(outlineConf?.edgeStrength ?? 5.0),
-      pulseSpeed: 0.0,
-      visibleEdgeColor: new THREE.Color(outlineConf?.visibleEdgeColor || '#00a141').getHex(),
-      hiddenEdgeColor: new THREE.Color(outlineConf?.hiddenEdgeColor || '#006529').getHex(),
-      kernelSize: KernelSize.VERY_LARGE,
-      blur: true,
-      xRay: true
-    });
     this.viewerGlitchEffect = new DigitalGlitchEffect();
     this.viewerSmaaEffect = new PPSMAAEffect();
     const viewerEffectPass = new PPEffectPass(
       this.camera,
-      this.viewerOutlineEffect,
       this.viewerGlitchEffect,
       this.viewerSmaaEffect
     );
@@ -1651,7 +1748,7 @@ class ThreeViewerEngine {
 
   public updateBackgroundColorFromCSS() {
     if (typeof window === 'undefined') return;
-    const rawHex = getComputedStyle(document.documentElement).getPropertyValue('--color3').trim() || '#ffffff';
+    const rawHex = resolveCssColor('var(--color-doosan-bg)', '#ffffff');
     if (this.renderer) {
       this.renderer.setClearColor(rawHex, 1.0);
     }
@@ -1708,6 +1805,7 @@ class ThreeViewerEngine {
     if (vars) {
       if (data.visuals) traverse(data.visuals);
       if (data.cables) traverse(data.cables);
+      if (data.pistons) traverse(data.pistons);
       if (data.collision) traverse(data.collision);
       if (data.joints) traverse(data.joints);
     }
@@ -1719,11 +1817,15 @@ class ThreeViewerEngine {
       if (data.visuals.joint_rings) Object.assign(config.joint_rings, data.visuals.joint_rings);
       if (data.visuals.debug !== undefined) config.debug = data.visuals.debug;
       if (data.visuals.cables) Object.assign(config.cables, data.visuals.cables);
+      if (data.visuals.pistons) Object.assign(config.pistons, data.visuals.pistons);
       if (data.visuals.collision) Object.assign(config.collision, data.visuals.collision);
       if (data.visuals.led) Object.assign(config.led, data.visuals.led);
     }
     if (data.cables) {
       Object.assign(config.cables, data.cables);
+    }
+    if (data.pistons) {
+      Object.assign(config.pistons, data.pistons);
     }
     if (data.collision) {
       Object.assign(config.collision, data.collision);
@@ -1737,6 +1839,7 @@ class ThreeViewerEngine {
     // 모델 전환 시 이전 모델의 케이블 설정이 남지 않도록 기본값으로 초기화
     if (this.configUrlParams?.visuals) {
       this.configUrlParams.visuals.cables = { ...DEFAULT_CABLES_CONFIG, items: [] };
+      this.configUrlParams.visuals.pistons = { ...DEFAULT_PISTONS_CONFIG, items: [] };
     }
 
     if (!this.configUrlParams?.configFile) return;
@@ -1936,6 +2039,57 @@ class ThreeViewerEngine {
     this.dynamicHoses = [];
   }
 
+  private initDynamicPistons(model: THREE.Object3D, pistonConfig?: PistonsConfig) {
+    this.dynamicPistons = [];
+    if (pistonConfig && pistonConfig.enabled === false) return;
+
+    const registeredKeys = new Set<string>();
+    const registerPair = (id: string, nameA: string, nameB: string) => {
+      const anchorA = model.getObjectByName(nameA);
+      const anchorB = model.getObjectByName(nameB);
+      if (!anchorA || !anchorB) return;
+      const key = `${anchorA.uuid}:${anchorB.uuid}`;
+      if (registeredKeys.has(key)) return;
+      registeredKeys.add(key);
+      this.dynamicPistons.push(new DynamicPistonLink({ id, anchorA, anchorB }));
+    };
+
+    const customItems = Array.isArray(pistonConfig?.items) ? pistonConfig!.items : [];
+    if (customItems.length > 0) {
+      customItems.forEach((item: PistonItemConfig, idx: number) => {
+        const nameA = item.anchorA || item.start;
+        const nameB = item.anchorB || item.end;
+        if (nameA && nameB) {
+          registerPair(item.id || `piston_${idx + 1}`, nameA, nameB);
+        }
+      });
+    } else {
+      const autoCandidates: [string, string, string][] = [
+        ['piston_center', 'lower_anchor', 'upper_anchor'],
+        ['piston_L', 'lower_anchor_L', 'upper_anchor_L'],
+        ['piston_R', 'lower_anchor_R', 'upper_anchor_R'],
+        ['piston_l', 'lower_anchor_l', 'upper_anchor_l'],
+        ['piston_r', 'lower_anchor_r', 'upper_anchor_r'],
+        ['piston_1', 'lower_anchor_1', 'upper_anchor_1'],
+        ['piston_2', 'lower_anchor_2', 'upper_anchor_2'],
+        ['piston_1_std', 'piston1_start', 'piston1_end'],
+        ['piston_2_std', 'piston2_start', 'piston2_end']
+      ];
+      for (const [id, nameA, nameB] of autoCandidates) {
+        registerPair(id, nameA, nameB);
+      }
+    }
+
+    this.updateDynamicPistons();
+  }
+
+  public updateDynamicPistons() {
+    if (this.dynamicPistons.length === 0 || !this.currentModelRoot) return;
+    for (let i = 0; i < this.dynamicPistons.length; i++) {
+      this.dynamicPistons[i].update();
+    }
+  }
+
   private async getFileSize(url: string, defaultBytes: number): Promise<number> {
     try {
       const res = await fetch(url, { method: 'HEAD' });
@@ -2064,13 +2218,13 @@ class ThreeViewerEngine {
               const isLedMesh = (mesh.name || '').toLowerCase().endsWith('_led');
               if (isLedMesh && ledConf.enabled !== false && mesh.material) {
                 const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-                const offColorHex = ledConf.offColor || '#c8c8c8';
+                const offColorHex = resolveCssColor(ledConf.offColor, '#c8c8c8');
                 mats.forEach((mMat: any) => {
                   if (mMat && (mMat.isMeshStandardMaterial || mMat.isMeshPhysicalMaterial)) {
                     mMat.toneMapped = false;
                     mMat.emissiveIntensity = Number(ledConf.emissiveIntensity ?? 1.5);
                     if (ledConf.color && mMat.emissive) {
-                      mMat.emissive.set(ledConf.color);
+                      mMat.emissive.set(resolveCssColor(ledConf.color, 'var(--color-doosan-secondary)'));
                       if (mMat.color) mMat.color.set(offColorHex);
                     } else if (mMat.emissive && mMat.emissive.getHex() === 0x000000 && mMat.color) {
                       mMat.emissive.copy(mMat.color);
@@ -2106,6 +2260,7 @@ class ThreeViewerEngine {
           if (visuals.cables && visuals.cables.enabled) {
             this.initDynamicHoses(model, visuals.cables);
           }
+          this.initDynamicPistons(model, visuals.pistons);
 
           // 물리 충돌(BVH) 콜라이더 및 관절 텔레메트리 초기화
           this.initPartCollisionColliders(model);
@@ -2145,6 +2300,7 @@ class ThreeViewerEngine {
     const collect = (node: THREE.Object3D, isRoot: boolean) => {
       if (!isRoot && node.name && node.name.endsWith('_joint')) return;
       if (!isRoot && node.name && node.name.endsWith('_mesh')) return;
+      if (!isRoot && node.name && (node.name.includes('_anchor') || node.name.includes('_piston'))) return;
       if (!isRoot && node.name && node.name.startsWith('base_plate')) return;
 
       if ((node as THREE.Mesh).isMesh) {
@@ -2755,11 +2911,11 @@ class ThreeViewerEngine {
     const mat = ring.material as THREE.MeshBasicMaterial;
 
     if (type === 'collision') {
-      mat.color.set(colConf.collisionStopColor || '#ff3b30');
+      mat.color.set(resolveCssColor(colConf.collisionStopColor, 'var(--color-status-error)'));
     } else if (type === 'limit') {
-      mat.color.set(colConf.limitReachColor || '#ff9f0a');
+      mat.color.set(resolveCssColor(colConf.limitReachColor, 'var(--color-status-warn)'));
     } else {
-      const normalColor = new THREE.Color(this.configUrlParams?.visuals?.joint_rings?.color || '#00e600');
+      const normalColor = new THREE.Color(resolveCssColor(this.configUrlParams?.visuals?.joint_rings?.color, 'var(--color-doosan-secondary)'));
       normalColor.multiplyScalar(1.8);
       mat.color.copy(normalColor);
     }
@@ -3129,6 +3285,7 @@ class ThreeViewerEngine {
       this.updateRingFades();
       this.updateJointAnimations();
       this.updateLedBlink();
+      this.updateDynamicPistons();
       // 관절 회전 직후 1프레임 지연 없이 동적 튜브 정점 버퍼 동기화
       this.updateDynamicHoses();
 
@@ -3201,7 +3358,7 @@ class ThreeViewerEngine {
       ? (t < period * 0.5 ? 1.0 : 0.0)
       : 0.5 * (1 - Math.cos(phase));
     const intensity = minIntensity + (maxIntensity - minIntensity) * factor;
-    this._ledOffColor.set(ledConf.offColor || '#c8c8c8');
+    this._ledOffColor.set(resolveCssColor(ledConf.offColor, '#c8c8c8'));
     for (let i = 0; i < this.ledMaterials.length; i++) {
       const mat = this.ledMaterials[i];
       mat.emissiveIntensity = intensity;
@@ -3213,6 +3370,7 @@ class ThreeViewerEngine {
 
   public stopAnimationLoop() {
     this.ledMaterials = [];
+    this.dynamicPistons = [];
     this.glitchEndTime = 0;
     this.wasLimitOrCollisionActive = false;
     if (this.viewerGlitchEffect) this.viewerGlitchEffect.setActive(false);

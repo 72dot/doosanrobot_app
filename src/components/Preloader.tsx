@@ -24,7 +24,7 @@ function LogItem({ log }: { log: any }) {
   useEffect(() => {
     if (log.status) scramblers.current.status?.setText(log.status);
     if (statusRef.current) {
-      statusRef.current.style.color = log.isComplete ? 'var(--color1)' : '';
+      statusRef.current.style.color = log.isComplete ? 'var(--color-doosan-primary)' : '';
     }
   }, [log.status, log.isComplete]);
 
@@ -66,7 +66,7 @@ export default function Preloader() {
     <div
       id="preloader-overlay"
       className={clsx(
-        "absolute top-0 left-0 w-full h-full bg-[var(--color3)] z-[9999] flex-col justify-center items-center transition-opacity duration-300 ease-[cubic-bezier(0.87,0,0.13,1)]",
+        "absolute top-0 left-0 w-full h-full bg-[var(--color-doosan-bg)] z-[9999] flex-col justify-center items-center transition-opacity duration-300 ease-[cubic-bezier(0.87,0,0.13,1)]",
         isLoadingVisible ? "flex opacity-100" : "flex opacity-0 pointer-events-none"
       )}
     >
@@ -74,7 +74,7 @@ export default function Preloader() {
       <div className="relative flex flex-col justify-center items-center scale-80">
         <div
           id="preloader-bg-counter"
-          className="absolute inset-0 flex items-center justify-center text-[8rem] font-bold text-[var(--color2)] z-10 opacity-70 pointer-events-none leading-[1em] glow-triple-text"
+          className="absolute inset-0 flex items-center justify-center text-[8rem] font-bold text-[var(--color-doosan-secondary)] z-10 opacity-70 pointer-events-none leading-[1em] glow-triple-text"
         >
           <div className={`ticker-window transition-opacity duration-200 ${h === 0 ? 'opacity-0' : 'opacity-100'}`}>
             <ul className="ticker-strip" style={{ transform: `translateY(-${h}em)` }}><li></li><li>1</li></ul>
@@ -94,7 +94,7 @@ export default function Preloader() {
 
         <div
           id="preloader-log"
-          className="absolute inset-0 flex flex-col items-center justify-center text-center z-20 text-[var(--color4)] isolate transform-gpu"
+          className="absolute inset-0 flex flex-col items-center justify-center text-center z-20 text-[var(--color-doosan-gray)] isolate transform-gpu"
         >
           <div className="w-[300px]">
             {loadingLog.map((log, i) => (

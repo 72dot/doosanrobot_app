@@ -4,10 +4,10 @@ import "./globals.css";
 import Script from "next/script";
 
 export const metadata: Metadata = {
-  title: "HD HYUNDAI ROBOTICS | ROBOT VIEWER",
-  description: "HD Hyundai Robotics : Gyro Interaction System",
+  title: "DOOSAN ROBOTICS | ROBOT VIEWER",
+  description: "Doosan Robotics : Gyro Interaction System",
   icons: {
-    icon: "https://72dot.com/viewer/img/hdrobotics_symbol.svg",
+    icon: "https://72dot.com/viewer/img/doosan_symbol.svg",
   },
 };
 
