@@ -80,7 +80,7 @@ export default function Overlay() {
               </span>
             </div>
             <p className="text-[11px] text-gray font-medium mt-1 truncate">
-              Doosan Robotics : Gyro Interaction
+              Doosan Robotics : Gyro Interaction System
             </p>
           </div>
         </header>
