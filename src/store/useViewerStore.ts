@@ -4,6 +4,7 @@ export interface JointConfig {
   id: string;
   label: string;
   axis: 'x' | 'y' | 'z';
+  display?: string;
   limits?: [number, number];
   constraint?: {
     target: string;

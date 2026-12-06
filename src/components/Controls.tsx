@@ -37,11 +37,13 @@ export default function Controls() {
     threeEngine.stopMoving(id);
   };
 
-  if (joints.length === 0 || !isStarted) return null;
+  const visibleJoints = joints.filter((joint) => joint.display !== 'none');
+
+  if (visibleJoints.length === 0 || !isStarted) return null;
 
   return (
     <div id="controls-container" className="absolute top-1/2 left-[20px] -translate-y-1/2 z-[101] flex flex-col-reverse gap-[15px] max-h-[50vh] pr-[10px] pointer-events-auto controls-container">
-      {joints.map((joint) => {
+      {visibleJoints.map((joint) => {
         const currentVal = logicalTargets[joint.id] ?? 0;
         const limits = threeEngine.getDynamicLimits(joint);
         
