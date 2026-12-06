@@ -1,5 +1,5 @@
 /**
- * CSS 변수 문자열(예: 'var(--color-doosan-primary)' 또는 '--color-doosan-primary')을
+ * CSS 변수 문자열(예: 'var(--color-primary)' 또는 '--color-primary')을
  * 실제 계산된 색상 값(Hex/RGB 등)으로 변환합니다.
  * 일반 색상 문자열이 전달되면 그대로 반환합니다.
  */

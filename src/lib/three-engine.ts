@@ -230,7 +230,7 @@ export const DEFAULT_BASE_PLATE_CONFIG: BasePlateConfig = {
   shadow_falloff: 1.3,
   shadow_darkness: 1.0,
   shadow_opacity: 1,
-  plane_color: "var(--color-doosan-bg)",
+  plane_color: "var(--color-bg)",
   plane_opacity: 1
 };
 
@@ -238,9 +238,9 @@ export const DEFAULT_CABLES_CONFIG: CablesConfig = {
   enabled: false,
   count: 0,
   prefix: 'hose',
-  material: 'HD.cable',
-  radius: 0.04,
-  tubularSegments: 32,
+  material: 'doosan.cable',
+  radius: 0.03,
+  tubularSegments: 48,
   radialSegments: 16,
   tension: 0.45,
   items: []
@@ -260,7 +260,7 @@ export interface PistonsConfig {
 }
 
 export const DEFAULT_PISTONS_CONFIG: PistonsConfig = {
-  enabled: true,
+  enabled: false,
   items: []
 };
 
@@ -342,7 +342,7 @@ export interface LedConfig {
 
 export const DEFAULT_LED_CONFIG: LedConfig = {
   enabled: true,
-  color: "var(--color-doosan-secondary)",
+  color: "var(--color-secondary)",
   offColor: "var(--color-led-off)",
   emissiveIntensity: 1.0,
   minIntensity: 0.2,
@@ -1126,7 +1126,7 @@ class ContactShadowFloor {
 
     const darkness = Number(config.shadow_darkness ?? 1.0);
     this.shadowOpacity = Number(config.shadow_opacity ?? 1.0);
-    const planeColor = resolveCssColor(config.plane_color, 'var(--color-doosan-bg)');
+    const planeColor = resolveCssColor(config.plane_color, 'var(--color-bg)');
     const planeOpacity = Number(config.plane_opacity ?? 1.0);
 
     const RT_SIZE = Math.max(128, Number(config.rt_size ?? 1024));
@@ -1531,7 +1531,7 @@ class ThreeViewerEngine {
       visuals: {
         debug: false,
         base_plate: { ...DEFAULT_BASE_PLATE_CONFIG },
-        joint_rings: { enabled: true, color: "var(--color-doosan-secondary)", radius: 0.35, tube: 0.02, opacity: 1.0 },
+        joint_rings: { enabled: true, color: "var(--color-secondary)", radius: 0.35, tube: 0.02, opacity: 0.5 },
         cables: { ...DEFAULT_CABLES_CONFIG },
         pistons: { ...DEFAULT_PISTONS_CONFIG },
         collision: { ...DEFAULT_COLLISION_CONFIG },
@@ -1548,7 +1548,7 @@ class ThreeViewerEngine {
     this.camera.position.set(0, 0.5, 1.5);
     this.camera.lookAt(0, 0, 0);
 
-    const rawBgHex = resolveCssColor('var(--color-doosan-bg)', '#ffffff');
+    const rawBgHex = resolveCssColor('var(--color-bg)', '#ffffff');
 
     const dpr = Math.min(window.devicePixelRatio, 2);
     this.renderer = new THREE.WebGLRenderer({
@@ -1748,7 +1748,7 @@ class ThreeViewerEngine {
 
   public updateBackgroundColorFromCSS() {
     if (typeof window === 'undefined') return;
-    const rawHex = resolveCssColor('var(--color-doosan-bg)', '#ffffff');
+    const rawHex = resolveCssColor('var(--color-bg)', '#ffffff');
     if (this.renderer) {
       this.renderer.setClearColor(rawHex, 1.0);
     }
@@ -1927,9 +1927,9 @@ class ThreeViewerEngine {
   }
 
   /**
-   * 모델 내에서 'HD.cable' (또는 설정된 재질명 / *_cable 메쉬의 재질)을 찾아 복제 반환
+   * 모델 내에서 'doosan.cable' (또는 설정된 재질명 / *_cable 메쉬의 재질)을 찾아 복제 반환
    */
-  private extractCableMaterial(model: THREE.Object3D, targetMatName = 'HD.cable'): THREE.MeshStandardMaterial {
+  private extractCableMaterial(model: THREE.Object3D, targetMatName = 'doosan.cable'): THREE.MeshStandardMaterial {
     let foundMat: any = null;
     let fallbackCableMeshMat: any = null;
     const targetLower = targetMatName.toLowerCase();
@@ -1977,7 +1977,7 @@ class ThreeViewerEngine {
     if (!cableConfig || !cableConfig.enabled) return;
 
     const prefix = cableConfig.prefix || 'hose';
-    const baseMaterial = this.extractCableMaterial(model, cableConfig.material || 'HD.cable');
+    const baseMaterial = this.extractCableMaterial(model, cableConfig.material || 'doosan.cable');
     const customItems = Array.isArray(cableConfig.items) ? cableConfig.items : [];
 
     // count가 명시되어 있으면 1..count, 없으면 items 길이 또는 최대 10개까지 자동 탐색
@@ -2224,7 +2224,7 @@ class ThreeViewerEngine {
                     mMat.toneMapped = false;
                     mMat.emissiveIntensity = Number(ledConf.emissiveIntensity ?? 1.5);
                     if (ledConf.color && mMat.emissive) {
-                      mMat.emissive.set(resolveCssColor(ledConf.color, 'var(--color-doosan-secondary)'));
+                      mMat.emissive.set(resolveCssColor(ledConf.color, 'var(--color-secondary)'));
                       if (mMat.color) mMat.color.set(offColorHex);
                     } else if (mMat.emissive && mMat.emissive.getHex() === 0x000000 && mMat.color) {
                       mMat.emissive.copy(mMat.color);
@@ -2915,7 +2915,7 @@ class ThreeViewerEngine {
     } else if (type === 'limit') {
       mat.color.set(resolveCssColor(colConf.limitReachColor, 'var(--color-status-warn)'));
     } else {
-      const normalColor = new THREE.Color(resolveCssColor(this.configUrlParams?.visuals?.joint_rings?.color, 'var(--color-doosan-secondary)'));
+      const normalColor = new THREE.Color(resolveCssColor(this.configUrlParams?.visuals?.joint_rings?.color, 'var(--color-secondary)'));
       normalColor.multiplyScalar(1.8);
       mat.color.copy(normalColor);
     }

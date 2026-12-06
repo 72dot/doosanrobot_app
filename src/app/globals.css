@@ -14,13 +14,12 @@
 }
 
 @theme inline {
-  --font-sans: "SCDream", sans-serif;
-  --color-doosan-primary: #0080d1;
-  --color-doosan-secondary: #00f0ff;
-  --color-doosan-bg: #ffffff;
-  --color-doosan-gray: #999;
-  --color-doosan-light: #ccf2fd;
-  --color-doosan-blue: #265cb2;
+  --color-primary: #0080d1;
+  --color-secondary: #00f0ff;
+  --color-bg: #ffffff;
+  --color-gray: #999;
+  --color-light: #ccf2fd;
+  --color-blue: #265cb2;
   --color-status-error: #ff453a;
   --color-status-warn: #ff9f0a;
   --color-surface-muted: #f4f6f8;
@@ -35,7 +34,7 @@ body {
   overflow: hidden;
   font-family: "SCDream", sans-serif;
   font-style: normal;
-  background-color: var(--color-doosan-bg);
+  background-color: var(--color-bg);
   /* User-requested rules to prevent zooming and selections */
   touch-action: pan-x pan-y;
   -webkit-text-size-adjust: 100%;
@@ -48,6 +47,15 @@ body {
 canvas:not(.hidden) {
   display: block;
   outline: 0;
+}
+
+.material-symbols-outlined {
+    font-size: unset !important;
+    font-variation-settings: 'wght' 300, 'GRAD' 200;
+}
+
+.material-symbols-outlined.bold {
+    font-variation-settings: 'wght' 500;
 }
 
 /* Custom Scrollbar for controls container */
@@ -89,19 +97,18 @@ canvas:not(.hidden) {
 
 /* SVG 원형 바 전용 글로우 */
 .glow-triple {
-    filter: drop-shadow(0 0 3px var(--color-doosan-light)) drop-shadow(0 0 3px var(--color-doosan-light)) drop-shadow(0 0 3px var(--color-doosan-light)) !important;
+    filter: drop-shadow(0 0 3px var(--color-light)) drop-shadow(0 0 3px var(--color-light)) drop-shadow(0 0 3px var(--color-light)) !important;
 }
 
 /* 카운터 텍스트 전용 글로우 */
 .glow-triple-text {
-    text-shadow: 0 0 6px var(--color-doosan-light), 0 0 6px var(--color-doosan-light), 0 0 6px var(--color-doosan-light), 0 0 6px var(--color-doosan-light), 0 0 6px var(--color-doosan-light), 0 0 6px var(--color-doosan-light) !important;
+    text-shadow: 0 0 6px var(--color-light), 0 0 6px var(--color-light), 0 0 6px var(--color-light), 0 0 6px var(--color-light), 0 0 6px var(--color-light), 0 0 6px var(--color-light) !important;
 }
 
 .loader-circle {
   fill: none;
-  stroke: var(--color-doosan-secondary);
+  stroke: var(--color-secondary);
   stroke-width: 10px;
-  stroke-opacity: 0.5;
   stroke-linecap: butt;
 }
 
@@ -125,7 +132,7 @@ canvas:not(.hidden) {
     inset: -2px;
     border-radius: 9999px;
     padding: 2px;
-    background: conic-gradient(from var(--border-angle), transparent 0%, transparent 80%, var(--color-doosan-bg) 90%, var(--color-doosan-bg) 96%);
+    background: conic-gradient(from var(--border-angle), transparent 0%, transparent 80%, var(--color-bg) 90%, var(--color-bg) 96%);
     pointer-events: none;
     animation: rotateBorder 2s linear infinite;
     z-index: 1;
@@ -136,7 +143,7 @@ canvas:not(.hidden) {
     position: absolute;
     inset: -2px;
     border-radius: 9999px;
-    background: conic-gradient(from var(--border-angle), transparent 0%, transparent 70%, var(--color-doosan-secondary) 80%, var(--color-doosan-light) 95%, var(--color-doosan-light) 100%);
+    background: conic-gradient(from var(--border-angle), transparent 0%, transparent 70%, var(--color-secondary) 80%, var(--color-light) 95%, var(--color-light) 100%);
     filter: blur(2px);
     pointer-events: none;
     animation: rotateBorder 2s linear infinite;

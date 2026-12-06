@@ -46,7 +46,7 @@ export class TextScramble {
                 char = this.randomChar();
                 this.queue[i].char = char;
             }
-            output += `<span style="color: color-mix(in srgb, var(--color-doosan-secondary) 40%, transparent);">${char}</span>`;
+            output += `<span style="color: color-mix(in srgb, var(--color-secondary) 40%, transparent);">${char}</span>`;
         } else {
             output += from;
         }

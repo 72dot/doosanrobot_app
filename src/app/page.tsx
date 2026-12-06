@@ -9,15 +9,6 @@ export default function Page() {
         href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,0..200"
         rel="stylesheet"
       />
-
-      <style dangerouslySetInnerHTML={{
-        __html: `
-        .material-symbols-outlined {
-          font-size: unset !important;
-          vertical-align: middle;
-          font-variation-settings: 'wght' 500, 'GRAD' 200;
-        }
-      `}} />
       <ClientViewer modelName={null} />
     </main>
   );

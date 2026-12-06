@@ -41,7 +41,7 @@ function ViewerContent({ modelName }: { modelName?: string | null }) {
       <Controls />
       <StatusPanel />
       
-      <div id="copy" className="absolute top-1/2 right-[22px] translate-x-1/2 -translate-y-1/2 -rotate-90 text-[0.7rem] text-[var(--color-doosan-gray)] pointer-events-none whitespace-nowrap">
+      <div id="copy" className="absolute top-1/2 right-[22px] translate-x-1/2 -translate-y-1/2 -rotate-90 text-[0.7rem] text-[var(--color-gray)] pointer-events-none whitespace-nowrap">
         © {new Date().getFullYear()} Doosan Robotics
       </div>
       
@@ -55,9 +55,9 @@ function ViewerContent({ modelName }: { modelName?: string | null }) {
             onClick={() => {
               useViewerStore.getState().setShowHelp(true);
             }}
-            className="relative z-10 w-[30px] h-[30px] rounded-full bg-[var(--color-doosan-primary)] border border-[var(--color-doosan-light)] text-[1.2rem] font-bold text-white shadow-[0_0_2px_var(--color-doosan-secondary)] flex items-center justify-center cursor-pointer outline-none p-0"
+            className="relative z-10 w-[30px] h-[30px] rounded-full bg-[var(--color-primary)] border border-[var(--color-light)] text-[1.2rem] font-bold text-white shadow-[0_0_2px_var(--color-secondary)] flex items-center justify-center cursor-pointer outline-none p-0"
           >
-            <span className="material-symbols-outlined !text-[1.2rem] text-[1.2rem] leading-none select-none">question_mark</span>
+            <span className="material-symbols-outlined bold !text-[1.2rem] text-[1.2rem] leading-none select-none">question_mark</span>
           </button>
         </div>
       </div>
@@ -70,7 +70,7 @@ function ViewerContent({ modelName }: { modelName?: string | null }) {
 
 export default function ClientViewer({ modelName }: { modelName?: string | null }) {
   return (
-    <Suspense fallback={<div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-[var(--color-doosan-primary)] font-bold">Loading...</div>}>
+    <Suspense fallback={<div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-[var(--color-primary)] font-bold">Loading...</div>}>
       <ViewerContent modelName={modelName} />
     </Suspense>
   );

@@ -69,17 +69,17 @@ export default function Overlay() {
       <div className="w-full max-w-[390px] flex flex-col items-center gap-4">
         {/* Top Widget Header */}
         <header className="w-full flex items-center gap-3 px-1">
-          <div className="w-11 h-11 rounded-2xl bg-white/95 border-white/30 shadow-[0_8px_32px_rgba(0,0,0,0.1),_inset_0_1px_0_rgba(255,255,255,0.5)] flex items-center justify-center text-doosan-primary shrink-0">
-            <span className="material-symbols-outlined !text-[2rem] font-semibold leading-none">question_mark</span>
+          <div className="w-11 h-11 rounded-2xl bg-white/95 border-white/30 shadow-[0_8px_32px_rgba(0,0,0,0.1),_inset_0_1px_0_rgba(255,255,255,0.5)] flex items-center justify-center text-primary shrink-0">
+            <span className="material-symbols-outlined bold !text-[2rem] font-semibold leading-none">question_mark</span>
           </div>
           <div className="flex flex-col text-left min-w-0">
             <div className="flex items-center gap-2">
-              <h2 className="text-2xl font-black tracking-tight text-doosan-blue leading-none">How to Use</h2>
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase bg-doosan-primary/10 text-doosan-primary shrink-0">
+              <h2 className="text-2xl font-black tracking-tight text-blue leading-none">How to Use</h2>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase bg-primary/10 text-primary shrink-0">
                 User Guide
               </span>
             </div>
-            <p className="text-[11px] text-doosan-gray font-medium mt-1 truncate">
+            <p className="text-[11px] text-gray font-medium mt-1 truncate">
               Doosan Robotics : Gyro Interaction
             </p>
           </div>
@@ -95,17 +95,17 @@ export default function Overlay() {
               key={item.label}
               className="bg-surface-muted rounded-2xl px-3.5 py-2.5 flex items-center gap-3 shadow-xs"
             >
-              <div className="w-9 h-9 rounded-xl bg-doosan-primary border border-border-subtle flex items-center justify-center text-white shrink-0 shadow-xs">
+              <div className="w-9 h-9 rounded-xl bg-primary border border-border-subtle flex items-center justify-center text-white shrink-0 shadow-xs">
                 <span className="material-symbols-outlined text-[20px] leading-none">{item.icon}</span>
               </div>
               <div className="flex flex-col text-left min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-doosan-primary shrink-0" />
-                  <span className="text-[11px] font-black tracking-wider text-doosan-blue uppercase">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
+                  <span className="text-[11px] font-black tracking-wider text-blue uppercase">
                     {item.label}
                   </span>
                 </div>
-                <p className="text-xs font-medium text-doosan-gray leading-snug break-keep mt-0.5">
+                <p className="text-xs font-medium text-gray leading-snug break-keep mt-0.5">
                   {item.desc}
                 </p>
               </div>
@@ -113,8 +113,8 @@ export default function Overlay() {
           ))}
 
           {/* Permission Notice */}
-          <div className="mt-1 bg-doosan-primary/10 border border-doosan-primary/20 rounded-xl px-3 py-2 flex items-center gap-2 text-doosan-primary">
-            <span className="material-symbols-outlined text-[18px] text-doosan-primary shrink-0 leading-none">error</span>
+          <div className="mt-1 bg-primary/10 border border-primary/20 rounded-xl px-3 py-2 flex items-center gap-2 text-primary">
+            <span className="material-symbols-outlined text-[18px] text-primary shrink-0 leading-none">error</span>
             <span className="text-[11px] font-semibold leading-snug break-keep">
               카메라, 동작 및 방향 설정을 허용해주세요.
             </span>
@@ -126,7 +126,7 @@ export default function Overlay() {
           <button
             id="startBtn"
             onClick={handleStart}
-            className="relative z-10 px-[30px] py-[15px] text-base bg-doosan-primary border border-doosan-light rounded-[30px] cursor-pointer font-bold text-white shadow-[0_0_3px_var(--color-doosan-secondary)]"
+            className="relative z-10 px-[30px] py-[15px] text-base bg-primary border border-light rounded-[30px] cursor-pointer font-bold text-white shadow-[0_0_3px_var(--color-secondary)]"
           >
             {isStarted ? 'CLOSE' : (init ? 'Processing...' : 'START')}
           </button>
