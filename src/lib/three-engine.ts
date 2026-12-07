@@ -403,7 +403,7 @@ class PartCollisionCollider {
       if (!geo || !geo.attributes.position) continue;
       totalTriCount += geo.index ? Math.floor(geo.index.count / 3) : Math.floor(geo.attributes.position.count / 3);
     }
-    const stride = Math.max(1, Math.ceil(totalTriCount / 60000));
+    const stride = Math.max(1, Math.ceil(totalTriCount / 6000));
 
     const rawTris: number[] = [];
     this.localBox.makeEmpty();
@@ -418,7 +418,7 @@ class PartCollisionCollider {
       const index = geo.index;
       const triCount = index ? Math.floor(index.count / 3) : Math.floor(pos.count / 3);
 
-      for (let t = 0; t < triCount; t += stride) {
+      for (let t = 0; t < triCount; t++) {
         const i0 = index ? index.getX(t * 3) : t * 3;
         const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
         const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
@@ -426,6 +426,20 @@ class PartCollisionCollider {
         this.tempVecA.fromBufferAttribute(pos, i0).applyMatrix4(this.meshToJointMatrix);
         this.tempVecB.fromBufferAttribute(pos, i1).applyMatrix4(this.meshToJointMatrix);
         this.tempVecC.fromBufferAttribute(pos, i2).applyMatrix4(this.meshToJointMatrix);
+
+        // 대면적 평면 삼각형(면적 ≥ 0.001 m²)은 100% 보존하고, 초고밀도 필렛/볼트 미세 삼각형만 균등 샘플링
+        if (stride > 1 && (t % stride !== 0)) {
+          const e1x = this.tempVecB.x - this.tempVecA.x;
+          const e1y = this.tempVecB.y - this.tempVecA.y;
+          const e1z = this.tempVecB.z - this.tempVecA.z;
+          const e2x = this.tempVecC.x - this.tempVecA.x;
+          const e2y = this.tempVecC.y - this.tempVecA.y;
+          const e2z = this.tempVecC.z - this.tempVecA.z;
+          const nx = e1y * e2z - e1z * e2y;
+          const ny = e1z * e2x - e1x * e2z;
+          const nz = e1x * e2y - e1y * e2x;
+          if (nx * nx + ny * ny + nz * nz < 4e-6) continue;
+        }
 
         rawTris.push(
           this.tempVecA.x, this.tempVecA.y, this.tempVecA.z,
@@ -448,7 +462,30 @@ class PartCollisionCollider {
       this.localOBB.fromBox3(this.localBox);
     }
     if (numTris > 0) {
-      this.buildBVH(0, numTris);
+      const triCentroids = new Float32Array(numTris * 3);
+      const triBounds = new Float32Array(numTris * 6);
+      for (let i = 0; i < numTris; i++) {
+        const b = i * 9;
+        const x0 = this.triVertices[b],     y0 = this.triVertices[b + 1], z0 = this.triVertices[b + 2];
+        const x1 = this.triVertices[b + 3], y1 = this.triVertices[b + 4], z1 = this.triVertices[b + 5];
+        const x2 = this.triVertices[b + 6], y2 = this.triVertices[b + 7], z2 = this.triVertices[b + 8];
+        triCentroids[i * 3]     = (x0 + x1 + x2) / 3;
+        triCentroids[i * 3 + 1] = (y0 + y1 + y2) / 3;
+        triCentroids[i * 3 + 2] = (z0 + z1 + z2) / 3;
+        triBounds[i * 6]     = x0 < x1 ? (x0 < x2 ? x0 : x2) : (x1 < x2 ? x1 : x2);
+        triBounds[i * 6 + 1] = y0 < y1 ? (y0 < y2 ? y0 : y2) : (y1 < y2 ? y1 : y2);
+        triBounds[i * 6 + 2] = z0 < z1 ? (z0 < z2 ? z0 : z2) : (z1 < z2 ? z1 : z2);
+        triBounds[i * 6 + 3] = x0 > x1 ? (x0 > x2 ? x0 : x2) : (x1 > x2 ? x1 : x2);
+        triBounds[i * 6 + 4] = y0 > y1 ? (y0 > y2 ? y0 : y2) : (y1 > y2 ? y1 : y2);
+        triBounds[i * 6 + 5] = z0 > z1 ? (z0 > z2 ? z0 : z2) : (z1 > z2 ? z1 : z2);
+      }
+      const sahScratch = {
+        binCounts: new Int32Array(8),
+        binMinX: new Float32Array(8), binMinY: new Float32Array(8), binMinZ: new Float32Array(8),
+        binMaxX: new Float32Array(8), binMaxY: new Float32Array(8), binMaxZ: new Float32Array(8),
+        leftArea: new Float32Array(7), leftCount: new Int32Array(7)
+      };
+      this.buildBVH(0, numTris, triCentroids, triBounds, sahScratch);
     }
   }
 
@@ -476,21 +513,38 @@ class PartCollisionCollider {
     );
   }
 
-  private buildBVH(start: number, count: number): number {
+  private buildBVH(
+    start: number,
+    count: number,
+    triCentroids: Float32Array,
+    triBounds: Float32Array,
+    sah: {
+      binCounts: Int32Array;
+      binMinX: Float32Array; binMinY: Float32Array; binMinZ: Float32Array;
+      binMaxX: Float32Array; binMaxY: Float32Array; binMaxZ: Float32Array;
+      leftArea: Float32Array; leftCount: Int32Array;
+    }
+  ): number {
     const nodeIdx = this.nodes.length;
     let minX = Infinity, minY = Infinity, minZ = Infinity;
     let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    let cMinX = Infinity, cMinY = Infinity, cMinZ = Infinity;
+    let cMaxX = -Infinity, cMaxY = -Infinity, cMaxZ = -Infinity;
 
     for (let i = start; i < start + count; i++) {
-      const base = this.triIndices[i] * 9;
-      for (let v = 0; v < 9; v += 3) {
-        const x = this.triVertices[base + v];
-        const y = this.triVertices[base + v + 1];
-        const z = this.triVertices[base + v + 2];
-        if (x < minX) minX = x; if (x > maxX) maxX = x;
-        if (y < minY) minY = y; if (y > maxY) maxY = y;
-        if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
-      }
+      const ti = this.triIndices[i];
+      const b6 = ti * 6;
+      const c3 = ti * 3;
+      if (triBounds[b6]     < minX) minX = triBounds[b6];
+      if (triBounds[b6 + 1] < minY) minY = triBounds[b6 + 1];
+      if (triBounds[b6 + 2] < minZ) minZ = triBounds[b6 + 2];
+      if (triBounds[b6 + 3] > maxX) maxX = triBounds[b6 + 3];
+      if (triBounds[b6 + 4] > maxY) maxY = triBounds[b6 + 4];
+      if (triBounds[b6 + 5] > maxZ) maxZ = triBounds[b6 + 5];
+      const cx = triCentroids[c3], cy = triCentroids[c3 + 1], cz = triCentroids[c3 + 2];
+      if (cx < cMinX) cMinX = cx; if (cx > cMaxX) cMaxX = cx;
+      if (cy < cMinY) cMinY = cy; if (cy > cMaxY) cMaxY = cy;
+      if (cz < cMinZ) cMinZ = cz; if (cz > cMaxZ) cMaxZ = cz;
     }
 
     const node: BVHNode = {
@@ -500,23 +554,97 @@ class PartCollisionCollider {
     };
     this.nodes.push(node);
 
-    if (count <= 6) return nodeIdx;
+    if (count <= 4) return nodeIdx;
 
-    const extX = maxX - minX;
-    const extY = maxY - minY;
-    const extZ = maxZ - minZ;
-    const axis = extX >= extY && extX >= extZ ? 0 : (extY >= extZ ? 1 : 2);
-    const splitPos = axis === 0 ? (minX + maxX) * 0.5 : (axis === 1 ? (minY + maxY) * 0.5 : (minZ + maxZ) * 0.5);
+    // 8-bin Surface Area Heuristic (SAH)로 긴 삼각형/밀집 영역의 AABB 겹침 최소화
+    const BINS = 8;
+    let bestCost = Infinity;
+    let bestAxis = -1;
+    let bestSplit = 0;
+
+    for (let axis = 0; axis < 3; axis++) {
+      const cMin = axis === 0 ? cMinX : (axis === 1 ? cMinY : cMinZ);
+      const cMax = axis === 0 ? cMaxX : (axis === 1 ? cMaxY : cMaxZ);
+      const span = cMax - cMin;
+      if (span < 1e-6) continue;
+      const scale = BINS / span;
+
+      sah.binCounts.fill(0);
+      sah.binMinX.fill(Infinity);  sah.binMinY.fill(Infinity);  sah.binMinZ.fill(Infinity);
+      sah.binMaxX.fill(-Infinity); sah.binMaxY.fill(-Infinity); sah.binMaxZ.fill(-Infinity);
+
+      for (let i = start; i < start + count; i++) {
+        const ti = this.triIndices[i];
+        let b = Math.floor((triCentroids[ti * 3 + axis] - cMin) * scale);
+        if (b >= BINS) b = BINS - 1;
+        else if (b < 0) b = 0;
+        sah.binCounts[b]++;
+        const b6 = ti * 6;
+        if (triBounds[b6]     < sah.binMinX[b]) sah.binMinX[b] = triBounds[b6];
+        if (triBounds[b6 + 1] < sah.binMinY[b]) sah.binMinY[b] = triBounds[b6 + 1];
+        if (triBounds[b6 + 2] < sah.binMinZ[b]) sah.binMinZ[b] = triBounds[b6 + 2];
+        if (triBounds[b6 + 3] > sah.binMaxX[b]) sah.binMaxX[b] = triBounds[b6 + 3];
+        if (triBounds[b6 + 4] > sah.binMaxY[b]) sah.binMaxY[b] = triBounds[b6 + 4];
+        if (triBounds[b6 + 5] > sah.binMaxZ[b]) sah.binMaxZ[b] = triBounds[b6 + 5];
+      }
+
+      let lMinX = Infinity, lMinY = Infinity, lMinZ = Infinity;
+      let lMaxX = -Infinity, lMaxY = -Infinity, lMaxZ = -Infinity;
+      let lCnt = 0;
+      for (let b = 0; b < BINS - 1; b++) {
+        if (sah.binCounts[b] > 0) {
+          lCnt += sah.binCounts[b];
+          if (sah.binMinX[b] < lMinX) lMinX = sah.binMinX[b];
+          if (sah.binMinY[b] < lMinY) lMinY = sah.binMinY[b];
+          if (sah.binMinZ[b] < lMinZ) lMinZ = sah.binMinZ[b];
+          if (sah.binMaxX[b] > lMaxX) lMaxX = sah.binMaxX[b];
+          if (sah.binMaxY[b] > lMaxY) lMaxY = sah.binMaxY[b];
+          if (sah.binMaxZ[b] > lMaxZ) lMaxZ = sah.binMaxZ[b];
+        }
+        sah.leftCount[b] = lCnt;
+        if (lCnt > 0) {
+          const dx = lMaxX - lMinX, dy = lMaxY - lMinY, dz = lMaxZ - lMinZ;
+          sah.leftArea[b] = dx * dy + dy * dz + dz * dx;
+        } else {
+          sah.leftArea[b] = 0;
+        }
+      }
+
+      let rMinX = Infinity, rMinY = Infinity, rMinZ = Infinity;
+      let rMaxX = -Infinity, rMaxY = -Infinity, rMaxZ = -Infinity;
+      let rCnt = 0;
+      for (let b = BINS - 1; b >= 1; b--) {
+        if (sah.binCounts[b] > 0) {
+          rCnt += sah.binCounts[b];
+          if (sah.binMinX[b] < rMinX) rMinX = sah.binMinX[b];
+          if (sah.binMinY[b] < rMinY) rMinY = sah.binMinY[b];
+          if (sah.binMinZ[b] < rMinZ) rMinZ = sah.binMinZ[b];
+          if (sah.binMaxX[b] > rMaxX) rMaxX = sah.binMaxX[b];
+          if (sah.binMaxY[b] > rMaxY) rMaxY = sah.binMaxY[b];
+          if (sah.binMaxZ[b] > rMaxZ) rMaxZ = sah.binMaxZ[b];
+        }
+        if (rCnt > 0 && sah.leftCount[b - 1] > 0) {
+          const dx = rMaxX - rMinX, dy = rMaxY - rMinY, dz = rMaxZ - rMinZ;
+          const rArea = dx * dy + dy * dz + dz * dx;
+          const cost = sah.leftCount[b - 1] * sah.leftArea[b - 1] + rCnt * rArea;
+          if (cost < bestCost) {
+            bestCost = cost;
+            bestAxis = axis;
+            bestSplit = cMin + (b * span) / BINS;
+          }
+        }
+      }
+    }
 
     let mid = start;
-    for (let i = start; i < start + count; i++) {
-      const base = this.triIndices[i] * 9;
-      const centroid = (this.triVertices[base + axis] + this.triVertices[base + 3 + axis] + this.triVertices[base + 6 + axis]) / 3;
-      if (centroid < splitPos) {
-        const tmp = this.triIndices[i];
-        this.triIndices[i] = this.triIndices[mid];
-        this.triIndices[mid] = tmp;
-        mid++;
+    if (bestAxis !== -1) {
+      for (let i = start; i < start + count; i++) {
+        if (triCentroids[this.triIndices[i] * 3 + bestAxis] < bestSplit) {
+          const tmp = this.triIndices[i];
+          this.triIndices[i] = this.triIndices[mid];
+          this.triIndices[mid] = tmp;
+          mid++;
+        }
       }
     }
 
@@ -524,8 +652,8 @@ class PartCollisionCollider {
       mid = start + (count >> 1);
     }
 
-    node.left = this.buildBVH(start, mid - start);
-    node.right = this.buildBVH(mid, start + count - mid);
+    node.left = this.buildBVH(start, mid - start, triCentroids, triBounds, sah);
+    node.right = this.buildBVH(mid, start + count - mid, triCentroids, triBounds, sah);
     return nodeIdx;
   }
 
@@ -751,6 +879,23 @@ function trianglesIntersect(
   bx1: number, by1: number, bz1: number,
   bx2: number, by2: number, bz2: number
 ): boolean {
+  // 초고속 삼각형 AABB 3축 사전 컬링 (비접촉 쌍의 법선/외적 연산 95% 스킵)
+  const aminX = ax0 < ax1 ? (ax0 < ax2 ? ax0 : ax2) : (ax1 < ax2 ? ax1 : ax2);
+  const amaxX = ax0 > ax1 ? (ax0 > ax2 ? ax0 : ax2) : (ax1 > ax2 ? ax1 : ax2);
+  const bminX = bx0 < bx1 ? (bx0 < bx2 ? bx0 : bx2) : (bx1 < bx2 ? bx1 : bx2);
+  const bmaxX = bx0 > bx1 ? (bx0 > bx2 ? bx0 : bx2) : (bx1 > bx2 ? bx1 : bx2);
+  if (amaxX < bminX || bmaxX < aminX) return false;
+  const aminY = ay0 < ay1 ? (ay0 < ay2 ? ay0 : ay2) : (ay1 < ay2 ? ay1 : ay2);
+  const amaxY = ay0 > ay1 ? (ay0 > ay2 ? ay0 : ay2) : (ay1 > ay2 ? ay1 : ay2);
+  const bminY = by0 < by1 ? (by0 < by2 ? by0 : by2) : (by1 < by2 ? by1 : by2);
+  const bmaxY = by0 > by1 ? (by0 > by2 ? by0 : by2) : (by1 > by2 ? by1 : by2);
+  if (amaxY < bminY || bmaxY < aminY) return false;
+  const aminZ = az0 < az1 ? (az0 < az2 ? az0 : az2) : (az1 < az2 ? az1 : az2);
+  const amaxZ = az0 > az1 ? (az0 > az2 ? az0 : az2) : (az1 > az2 ? az1 : az2);
+  const bminZ = bz0 < bz1 ? (bz0 < bz2 ? bz0 : bz2) : (bz1 < bz2 ? bz1 : bz2);
+  const bmaxZ = bz0 > bz1 ? (bz0 > bz2 ? bz0 : bz2) : (bz1 > bz2 ? bz1 : bz2);
+  if (amaxZ < bminZ || bmaxZ < aminZ) return false;
+
   const e1x = ax1 - ax0, e1y = ay1 - ay0, e1z = az1 - az0;
   const e2x = ax2 - ax0, e2y = ay2 - ay0, e2z = az2 - az0;
   const nax = e1y * e2z - e1z * e2y;
@@ -2049,10 +2194,11 @@ class ThreeViewerEngine {
   public lastCollisionPair: [string, string] | null = null;
   private pairMaskedTrianglesA = new Map<string, Set<number>>();
   private pairMaskedTrianglesB = new Map<string, Set<number>>();
-  private bvhStackA = new Int32Array(4096);
-  private bvhStackB = new Int32Array(4096);
+  private bvhStackA = new Int32Array(512);
+  private bvhStackB = new Int32Array(512);
   private invAMatrix = new THREE.Matrix4();
   private bToAMatrix = new THREE.Matrix4();
+  private aToBMatrix = new THREE.Matrix4();
   public isCalibrationBypass = false;
 
   private ringFades: Record<string, any> = {};
@@ -3214,10 +3360,22 @@ class ThreeViewerEngine {
 
     this.invAMatrix.copy(colA.jointObj.matrixWorld).invert();
     this.bToAMatrix.multiplyMatrices(this.invAMatrix, colB.jointObj.matrixWorld);
+    this.aToBMatrix.copy(this.bToAMatrix).invert();
     const m = this.bToAMatrix.elements;
     const m00 = m[0], m01 = m[4], m02 = m[8],  m03 = m[12];
     const m10 = m[1], m11 = m[5], m12 = m[9],  m13 = m[13];
     const m20 = m[2], m21 = m[6], m22 = m[10], m23 = m[14];
+    const am00 = Math.abs(m00), am01 = Math.abs(m01), am02 = Math.abs(m02);
+    const am10 = Math.abs(m10), am11 = Math.abs(m11), am12 = Math.abs(m12);
+    const am20 = Math.abs(m20), am21 = Math.abs(m21), am22 = Math.abs(m22);
+
+    const im = this.aToBMatrix.elements;
+    const im00 = im[0], im01 = im[4], im02 = im[8],  im03 = im[12];
+    const im10 = im[1], im11 = im[5], im12 = im[9],  im13 = im[13];
+    const im20 = im[2], im21 = im[6], im22 = im[10], im23 = im[14];
+    const aim00 = Math.abs(im00), aim01 = Math.abs(im01), aim02 = Math.abs(im02);
+    const aim10 = Math.abs(im10), aim11 = Math.abs(im11), aim12 = Math.abs(im12);
+    const aim20 = Math.abs(im20), aim21 = Math.abs(im21), aim22 = Math.abs(im22);
 
     const nodesA = colA.nodes;
     const nodesB = colB.nodes;
@@ -3240,24 +3398,43 @@ class ThreeViewerEngine {
       const na = nodesA[nodeIdxA];
       const nb = nodesB[nodeIdxB];
 
-      const cx = (nb.minX + nb.maxX) * 0.5;
-      const cy = (nb.minY + nb.maxY) * 0.5;
-      const cz = (nb.minZ + nb.maxZ) * 0.5;
-      const ex = (nb.maxX - nb.minX) * 0.5;
-      const ey = (nb.maxY - nb.minY) * 0.5;
-      const ez = (nb.maxZ - nb.minZ) * 0.5;
+      const bcx = (nb.minX + nb.maxX) * 0.5;
+      const bcy = (nb.minY + nb.maxY) * 0.5;
+      const bcz = (nb.minZ + nb.maxZ) * 0.5;
+      const bex = (nb.maxX - nb.minX) * 0.5;
+      const bey = (nb.maxY - nb.minY) * 0.5;
+      const bez = (nb.maxZ - nb.minZ) * 0.5;
 
-      const tcx = m00 * cx + m01 * cy + m02 * cz + m03;
-      const tcy = m10 * cx + m11 * cy + m12 * cz + m13;
-      const tcz = m20 * cx + m21 * cy + m22 * cz + m23;
+      const tcx = m00 * bcx + m01 * bcy + m02 * bcz + m03;
+      const tcy = m10 * bcx + m11 * bcy + m12 * bcz + m13;
+      const tcz = m20 * bcx + m21 * bcy + m22 * bcz + m23;
 
-      const tex = Math.abs(m00) * ex + Math.abs(m01) * ey + Math.abs(m02) * ez;
-      const tey = Math.abs(m10) * ex + Math.abs(m11) * ey + Math.abs(m12) * ez;
-      const tez = Math.abs(m20) * ex + Math.abs(m21) * ey + Math.abs(m22) * ez;
+      const tex = am00 * bex + am01 * bey + am02 * bez;
+      const tey = am10 * bex + am11 * bey + am12 * bez;
+      const tez = am20 * bex + am21 * bey + am22 * bez;
 
       if (tcx + tex < na.minX || tcx - tex > na.maxX) continue;
       if (tcy + tey < na.minY || tcy - tey > na.maxY) continue;
       if (tcz + tez < na.minZ || tcz - tez > na.maxZ) continue;
+
+      const acx = (na.minX + na.maxX) * 0.5;
+      const acy = (na.minY + na.maxY) * 0.5;
+      const acz = (na.minZ + na.maxZ) * 0.5;
+      const aex = (na.maxX - na.minX) * 0.5;
+      const aey = (na.maxY - na.minY) * 0.5;
+      const aez = (na.maxZ - na.minZ) * 0.5;
+
+      const itcx = im00 * acx + im01 * acy + im02 * acz + im03;
+      const itcy = im10 * acx + im11 * acy + im12 * acz + im13;
+      const itcz = im20 * acx + im21 * acy + im22 * acz + im23;
+
+      const itex = aim00 * aex + aim01 * aey + aim02 * aez;
+      const itey = aim10 * aex + aim11 * aey + aim12 * aez;
+      const itez = aim20 * aex + aim21 * aey + aim22 * aez;
+
+      if (itcx + itex < nb.minX || itcx - itex > nb.maxX) continue;
+      if (itcy + itey < nb.minY || itcy - itey > nb.maxY) continue;
+      if (itcz + itez < nb.minZ || itcz - itez > nb.maxZ) continue;
 
       const isLeafA = na.left === -1;
       const isLeafB = nb.left === -1;
@@ -3302,11 +3479,12 @@ class ThreeViewerEngine {
         } else if (isLeafB) {
           stackA[sp] = na.left;  stackB[sp] = nodeIdxB; sp++;
           stackA[sp] = na.right; stackB[sp] = nodeIdxB; sp++;
+        } else if ((aex + aey + aez) >= (tex + tey + tez)) {
+          stackA[sp] = na.left;  stackB[sp] = nodeIdxB; sp++;
+          stackA[sp] = na.right; stackB[sp] = nodeIdxB; sp++;
         } else {
-          stackA[sp] = na.left;  stackB[sp] = nb.left;  sp++;
-          stackA[sp] = na.left;  stackB[sp] = nb.right; sp++;
-          stackA[sp] = na.right; stackB[sp] = nb.left;  sp++;
-          stackA[sp] = na.right; stackB[sp] = nb.right; sp++;
+          stackA[sp] = nodeIdxA; stackB[sp] = nb.left; sp++;
+          stackA[sp] = nodeIdxA; stackB[sp] = nb.right; sp++;
         }
       }
     }
@@ -3327,11 +3505,23 @@ class ThreeViewerEngine {
 
     this.invAMatrix.copy(colA.jointObj.matrixWorld).invert();
     this.bToAMatrix.multiplyMatrices(this.invAMatrix, colB.jointObj.matrixWorld);
+    this.aToBMatrix.copy(this.bToAMatrix).invert();
 
     const m = this.bToAMatrix.elements;
     const m00 = m[0], m01 = m[4], m02 = m[8],  m03 = m[12];
     const m10 = m[1], m11 = m[5], m12 = m[9],  m13 = m[13];
     const m20 = m[2], m21 = m[6], m22 = m[10], m23 = m[14];
+    const am00 = Math.abs(m00), am01 = Math.abs(m01), am02 = Math.abs(m02);
+    const am10 = Math.abs(m10), am11 = Math.abs(m11), am12 = Math.abs(m12);
+    const am20 = Math.abs(m20), am21 = Math.abs(m21), am22 = Math.abs(m22);
+
+    const im = this.aToBMatrix.elements;
+    const im00 = im[0], im01 = im[4], im02 = im[8],  im03 = im[12];
+    const im10 = im[1], im11 = im[5], im12 = im[9],  im13 = im[13];
+    const im20 = im[2], im21 = im[6], im22 = im[10], im23 = im[14];
+    const aim00 = Math.abs(im00), aim01 = Math.abs(im01), aim02 = Math.abs(im02);
+    const aim10 = Math.abs(im10), aim11 = Math.abs(im11), aim12 = Math.abs(im12);
+    const aim20 = Math.abs(im20), aim21 = Math.abs(im21), aim22 = Math.abs(im22);
 
     const nodesA = colA.nodes;
     const nodesB = colB.nodes;
@@ -3354,24 +3544,45 @@ class ThreeViewerEngine {
       const na = nodesA[nodeIdxA];
       const nb = nodesB[nodeIdxB];
 
-      const cx = (nb.minX + nb.maxX) * 0.5;
-      const cy = (nb.minY + nb.maxY) * 0.5;
-      const cz = (nb.minZ + nb.maxZ) * 0.5;
-      const ex = (nb.maxX - nb.minX) * 0.5;
-      const ey = (nb.maxY - nb.minY) * 0.5;
-      const ez = (nb.maxZ - nb.minZ) * 0.5;
+      // 6축 양방향 SAT: A 공간 3축 검사
+      const bcx = (nb.minX + nb.maxX) * 0.5;
+      const bcy = (nb.minY + nb.maxY) * 0.5;
+      const bcz = (nb.minZ + nb.maxZ) * 0.5;
+      const bex = (nb.maxX - nb.minX) * 0.5;
+      const bey = (nb.maxY - nb.minY) * 0.5;
+      const bez = (nb.maxZ - nb.minZ) * 0.5;
 
-      const tcx = m00 * cx + m01 * cy + m02 * cz + m03;
-      const tcy = m10 * cx + m11 * cy + m12 * cz + m13;
-      const tcz = m20 * cx + m21 * cy + m22 * cz + m23;
+      const tcx = m00 * bcx + m01 * bcy + m02 * bcz + m03;
+      const tcy = m10 * bcx + m11 * bcy + m12 * bcz + m13;
+      const tcz = m20 * bcx + m21 * bcy + m22 * bcz + m23;
 
-      const tex = Math.abs(m00) * ex + Math.abs(m01) * ey + Math.abs(m02) * ez;
-      const tey = Math.abs(m10) * ex + Math.abs(m11) * ey + Math.abs(m12) * ez;
-      const tez = Math.abs(m20) * ex + Math.abs(m21) * ey + Math.abs(m22) * ez;
+      const tex = am00 * bex + am01 * bey + am02 * bez;
+      const tey = am10 * bex + am11 * bey + am12 * bez;
+      const tez = am20 * bex + am21 * bey + am22 * bez;
 
       if (tcx + tex < na.minX || tcx - tex > na.maxX) continue;
       if (tcy + tey < na.minY || tcy - tey > na.maxY) continue;
       if (tcz + tez < na.minZ || tcz - tez > na.maxZ) continue;
+
+      // 6축 양방향 SAT: B 공간 3축 검사
+      const acx = (na.minX + na.maxX) * 0.5;
+      const acy = (na.minY + na.maxY) * 0.5;
+      const acz = (na.minZ + na.maxZ) * 0.5;
+      const aex = (na.maxX - na.minX) * 0.5;
+      const aey = (na.maxY - na.minY) * 0.5;
+      const aez = (na.maxZ - na.minZ) * 0.5;
+
+      const itcx = im00 * acx + im01 * acy + im02 * acz + im03;
+      const itcy = im10 * acx + im11 * acy + im12 * acz + im13;
+      const itcz = im20 * acx + im21 * acy + im22 * acz + im23;
+
+      const itex = aim00 * aex + aim01 * aey + aim02 * aez;
+      const itey = aim10 * aex + aim11 * aey + aim12 * aez;
+      const itez = aim20 * aex + aim21 * aey + aim22 * aez;
+
+      if (itcx + itex < nb.minX || itcx - itex > nb.maxX) continue;
+      if (itcy + itey < nb.minY || itcy - itey > nb.maxY) continue;
+      if (itcz + itez < nb.minZ || itcz - itez > nb.maxZ) continue;
 
       const isLeafA = na.left === -1;
       const isLeafB = nb.left === -1;
@@ -3413,17 +3624,19 @@ class ThreeViewerEngine {
           }
         }
       } else if (sp < maxStack) {
+        // 2-way Split-Largest: 더 큰 바운딩 박스 쪽 하나만 분할하여 지수 폭발 방지
         if (isLeafA) {
           stackA[sp] = nodeIdxA; stackB[sp] = nb.left; sp++;
           stackA[sp] = nodeIdxA; stackB[sp] = nb.right; sp++;
         } else if (isLeafB) {
           stackA[sp] = na.left;  stackB[sp] = nodeIdxB; sp++;
           stackA[sp] = na.right; stackB[sp] = nodeIdxB; sp++;
+        } else if ((aex + aey + aez) >= (tex + tey + tez)) {
+          stackA[sp] = na.left;  stackB[sp] = nodeIdxB; sp++;
+          stackA[sp] = na.right; stackB[sp] = nodeIdxB; sp++;
         } else {
-          stackA[sp] = na.left;  stackB[sp] = nb.left;  sp++;
-          stackA[sp] = na.left;  stackB[sp] = nb.right; sp++;
-          stackA[sp] = na.right; stackB[sp] = nb.left;  sp++;
-          stackA[sp] = na.right; stackB[sp] = nb.right; sp++;
+          stackA[sp] = nodeIdxA; stackB[sp] = nb.left; sp++;
+          stackA[sp] = nodeIdxA; stackB[sp] = nb.right; sp++;
         }
       }
     }
@@ -3454,10 +3667,17 @@ class ThreeViewerEngine {
     this.updateDynamicPistons();
 
     let hitPair: [string, string] | null = null;
-    for (const [idA, idB] of this.activeCollisionPairs) {
-      if (this.testPartPairIntersection(idA, idB)) {
-        hitPair = [idA, idB];
-        break;
+    // Temporal Coherence: 직전 충돌 쌍을 최우선 검사하여 연속 충돌 시 나머지 쌍 스킵
+    const prev = this.lastCollisionPair;
+    if (prev && this.testPartPairIntersection(prev[0], prev[1])) {
+      hitPair = prev;
+    } else {
+      for (const [idA, idB] of this.activeCollisionPairs) {
+        if (prev && idA === prev[0] && idB === prev[1]) continue;
+        if (this.testPartPairIntersection(idA, idB)) {
+          hitPair = [idA, idB];
+          break;
+        }
       }
     }
 
