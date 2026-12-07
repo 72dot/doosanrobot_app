@@ -16,8 +16,6 @@ function ViewerContent({ modelName }: { modelName?: string | null }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const searchParams = useSearchParams();
   const effectiveModelName = modelName || searchParams.get('m') || null;
-  const isLoading = useViewerStore(state => state.isLoading);
-  const loadingText = useViewerStore(state => state.loadingText);
 
   useEffect(() => {
     if (canvasRef.current) {
@@ -42,7 +40,7 @@ function ViewerContent({ modelName }: { modelName?: string | null }) {
       <StatusPanel />
       
       <div id="copy" className="absolute top-1/2 right-[22px] translate-x-1/2 -translate-y-1/2 -rotate-90 text-[0.7rem] text-[var(--color-gray)] pointer-events-none whitespace-nowrap">
-        © {new Date().getFullYear()} Doosan Robotics
+        © {new Date().getFullYear()} HD Hyundai Robotics
       </div>
       
       <div 

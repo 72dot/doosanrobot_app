@@ -42,7 +42,6 @@ export default function Preloader() {
   const isLoadingVisible = useViewerStore(state => state.isLoadingVisible);
   const loadingPercent = useViewerStore(state => state.loadingPercent);
   const loadingLog = useViewerStore(state => state.loadingLog);
-  const isErasing = useViewerStore(state => state.isErasing);
   
   const ringRef = useRef<SVGCircleElement>(null);
 

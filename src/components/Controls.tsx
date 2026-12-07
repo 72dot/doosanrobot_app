@@ -9,8 +9,8 @@ export default function Controls() {
   const logicalTargets = useViewerStore(state => state.logicalTargets);
   const isStarted = useViewerStore(state => state.isStarted);
 
-  const handlePress = (e: React.MouseEvent | React.TouchEvent, id: string, delta: number, disabled: boolean) => {
-    e.preventDefault();
+  const handlePress = (e: React.PointerEvent, id: string, delta: number, disabled: boolean) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (disabled) {
       // 한계(LIMIT) 도달 상태에서 조작 시 한계 경고 진동
       triggerHaptic([60, 40, 60]);
@@ -32,8 +32,7 @@ export default function Controls() {
     threeEngine.startMoving(id, delta);
   };
 
-  const handleRelease = (e: React.MouseEvent | React.TouchEvent, id: string) => {
-    e.preventDefault();
+  const handleRelease = (id: string) => {
     threeEngine.stopMoving(id);
   };
 
@@ -63,24 +62,20 @@ export default function Controls() {
             </div>
             <div className="control-group flex gap-0 rounded-[10px] border border-white/30 shadow-[0_8px_32px_rgba(0,0,0,0.1),_inset_0_1px_0_rgba(255,255,255,0.5)] bg-gradient-to-br from-[rgba(255,240,235,0.3)] via-[rgba(255,255,255,0.2)] to-[rgba(245,235,255,0.3)] backdrop-blur-[10px] backdrop-saturate-[1.2]">
               <div 
-                className={`ctrl-btn w-[30px] h-[30px] text-primary text-[1.2rem] cursor-pointer flex justify-center items-center transition-opacity transition-colors border-r border-border-subtle ${minusDisabled ? 'opacity-30 cursor-not-allowed' : ''}`}
-                onMouseDown={(e) => handlePress(e, joint.id, -1, minusDisabled)}
-                onMouseUp={(e) => handleRelease(e, joint.id)}
-                onMouseLeave={(e) => handleRelease(e, joint.id)}
-                onTouchStart={(e) => handlePress(e, joint.id, -1, minusDisabled)}
-                onTouchEnd={(e) => handleRelease(e, joint.id)}
-                onTouchCancel={(e) => handleRelease(e, joint.id)}
+                className={`ctrl-btn w-[30px] h-[30px] text-primary text-[1.2rem] cursor-pointer flex justify-center items-center transition-opacity transition-colors border-r border-border-subtle touch-none select-none ${minusDisabled ? 'opacity-30 cursor-not-allowed' : ''}`}
+                onPointerDown={(e) => handlePress(e, joint.id, -1, minusDisabled)}
+                onPointerUp={() => handleRelease(joint.id)}
+                onPointerLeave={() => handleRelease(joint.id)}
+                onPointerCancel={() => handleRelease(joint.id)}
               >
                 <span className="material-symbols-outlined text-gray mt-[-3px]">rotate_right</span>
               </div>
               <div 
-                className={`ctrl-btn w-[30px] h-[30px] text-primary text-[1.2rem] cursor-pointer flex justify-center items-center transition-opacity transition-colors border-l border-border-subtle ${plusDisabled ? 'opacity-30 cursor-not-allowed' : ''}`}
-                onMouseDown={(e) => handlePress(e, joint.id, 1, plusDisabled)}
-                onMouseUp={(e) => handleRelease(e, joint.id)}
-                onMouseLeave={(e) => handleRelease(e, joint.id)}
-                onTouchStart={(e) => handlePress(e, joint.id, 1, plusDisabled)}
-                onTouchEnd={(e) => handleRelease(e, joint.id)}
-                onTouchCancel={(e) => handleRelease(e, joint.id)}
+                className={`ctrl-btn w-[30px] h-[30px] text-primary text-[1.2rem] cursor-pointer flex justify-center items-center transition-opacity transition-colors border-l border-border-subtle touch-none select-none ${plusDisabled ? 'opacity-30 cursor-not-allowed' : ''}`}
+                onPointerDown={(e) => handlePress(e, joint.id, 1, plusDisabled)}
+                onPointerUp={() => handleRelease(joint.id)}
+                onPointerLeave={() => handleRelease(joint.id)}
+                onPointerCancel={() => handleRelease(joint.id)}
               >
                 <span className="material-symbols-outlined text-gray mt-[-3px]">rotate_left</span>
               </div>

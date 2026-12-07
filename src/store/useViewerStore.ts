@@ -77,7 +77,7 @@ export interface ViewerState {
   setCollisionPair: (pair: [string, string] | null) => void;
 }
 
-export const useViewerStore = create<ViewerState>((set, get) => ({
+export const useViewerStore = create<ViewerState>((set) => ({
   isStarted: false,
   isLoading: true,
   isLoadingVisible: true,

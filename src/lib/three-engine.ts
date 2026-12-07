@@ -2,15 +2,12 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { OBB } from 'three/addons/math/OBB.js';
-import { HorizontalBlurShader } from 'three/addons/shaders/HorizontalBlurShader.js';
-import { VerticalBlurShader } from 'three/addons/shaders/VerticalBlurShader.js';
 import {
   EffectComposer as PPComposer,
   RenderPass as PPRenderPass,
   EffectPass as PPEffectPass,
   SMAAEffect as PPSMAAEffect,
-  Effect,
-  BlendFunction
+  Effect
 } from 'postprocessing';
 import { getDracoLoader } from './draco-loader';
 import gsap from 'gsap';
@@ -88,7 +85,6 @@ export class DigitalGlitchEffect extends Effect {
   private seedYUniform: THREE.Uniform<number>;
   private distortionXUniform: THREE.Uniform<number>;
   private distortionYUniform: THREE.Uniform<number>;
-  private colSUniform: THREE.Uniform<number>;
 
   constructor() {
     const activeUniform = new THREE.Uniform(0.0);
@@ -123,7 +119,6 @@ export class DigitalGlitchEffect extends Effect {
     this.seedYUniform = seedYUniform;
     this.distortionXUniform = distortionXUniform;
     this.distortionYUniform = distortionYUniform;
-    this.colSUniform = colSUniform;
   }
 
   setActive(active: boolean) {
@@ -156,20 +151,6 @@ export class DigitalGlitchEffect extends Effect {
   }
 }
 
-function hexToSRGBVector(hex: string): THREE.Vector3 {
-  const cleanHex = hex.replace('#', '').trim();
-  if (cleanHex.length === 3) {
-    const r = parseInt(cleanHex[0] + cleanHex[0], 16) / 255;
-    const g = parseInt(cleanHex[1] + cleanHex[1], 16) / 255;
-    const b = parseInt(cleanHex[2] + cleanHex[2], 16) / 255;
-    return new THREE.Vector3(r, g, b);
-  }
-  const r = parseInt(cleanHex.substring(0, 2) || 'ff', 16) / 255;
-  const g = parseInt(cleanHex.substring(2, 4) || 'ff', 16) / 255;
-  const b = parseInt(cleanHex.substring(4, 6) || 'ff', 16) / 255;
-  return new THREE.Vector3(r, g, b);
-}
-
 export interface CableItemConfig {
   id?: string;
   start?: string;
@@ -182,6 +163,19 @@ export interface CableItemConfig {
   radialSegments?: number;
 }
 
+export interface CablesCollisionConfig {
+  /** 케이블 물리 질점 분할 수 (권장 범위: 16 ~ 40, 기본 28 — 높을수록 곡선·접촉이 매끄러우나 연산량 증가) */
+  subdivisions: number;
+  /** 프레임당 솔버 반복 횟수 (권장 범위: 6 ~ 16, 기본 12 — 높을수록 길이 유지 및 표면 밀착이 단단해짐) */
+  iterations: number;
+  /** 로봇 파츠 표면과 케이블 외피 사이의 미세 안전 여유 거리 (m, 권장 범위: 0.002 ~ 0.01) */
+  surfaceMargin: number;
+  /** 케이블 탄성 및 베지어 형상 복원 강도 (권장 범위: 0.8 ~ 1.0, 1.0에 가까울수록 출렁임 없이 단단함) */
+  stiffness: number;
+  /** 양 끝 커넥터(앵커)에 인접해 부모 파츠 접촉 검사를 면제하고 출발 방향을 유지할 노드 개수 (권장 범위: 1 ~ 4) */
+  anchorClearanceNodes: number;
+}
+
 export interface CablesConfig {
   enabled: boolean;
   count: number;
@@ -191,6 +185,7 @@ export interface CablesConfig {
   tubularSegments: number;
   radialSegments: number;
   tension: number;
+  collision?: Partial<CablesCollisionConfig>;
   items?: CableItemConfig[];
 }
 
@@ -234,6 +229,19 @@ export const DEFAULT_BASE_PLATE_CONFIG: BasePlateConfig = {
   plane_opacity: 1
 };
 
+export const DEFAULT_CABLES_COLLISION_CONFIG: CablesCollisionConfig = {
+  /** 케이블 물리 질점 분할 수 (권장 범위: 16 ~ 40, 기본 28 — 높을수록 곡선·접촉이 매끄러우나 연산량 증가) */
+  subdivisions: 28,
+  /** 프레임당 솔버 반복 횟수 (권장 범위: 6 ~ 16, 기본 12 — 높을수록 길이 유지 및 표면 밀착이 단단해짐) */
+  iterations: 12,
+  /** 로봇 파츠 표면과 케이블 외피 사이의 미세 안전 여유 거리 (m, 권장 범위: 0.002 ~ 0.01) */
+  surfaceMargin: 0.004,
+  /** 케이블 탄성 및 베지어 형상 복원 강도 (권장 범위: 0.8 ~ 1.0, 1.0에 가까울수록 출렁임 없이 단단함) */
+  stiffness: 0.95,
+  /** 양 끝 커넥터(앵커)에 인접해 부모 파츠 접촉 검사를 면제하고 출발 방향을 유지할 노드 개수 (권장 범위: 1 ~ 4) */
+  anchorClearanceNodes: 2
+};
+
 export const DEFAULT_CABLES_CONFIG: CablesConfig = {
   enabled: false,
   count: 0,
@@ -243,6 +251,7 @@ export const DEFAULT_CABLES_CONFIG: CablesConfig = {
   tubularSegments: 48,
   radialSegments: 16,
   tension: 0.45,
+  collision: { ...DEFAULT_CABLES_COLLISION_CONFIG },
   items: []
 };
 
@@ -379,6 +388,7 @@ class PartCollisionCollider {
   private tempVecA = new THREE.Vector3();
   private tempVecB = new THREE.Vector3();
   private tempVecC = new THREE.Vector3();
+  private closestStack = new Int32Array(256);
 
   constructor(jointId: string, jointObj: THREE.Object3D, meshes: THREE.Mesh[]) {
     this.jointId = jointId;
@@ -519,6 +529,186 @@ class PartCollisionCollider {
     return nodeIdx;
   }
 
+  public findClosestSurfacePoint(
+    lx: number, ly: number, lz: number,
+    maxRadius: number,
+    prevLx: number, prevLy: number, prevLz: number,
+    hasPrev: boolean,
+    out: {
+      hit: boolean;
+      inside: boolean;
+      distSq: number;
+      cx: number; cy: number; cz: number;
+      nx: number; ny: number; nz: number;
+    }
+  ): boolean {
+    out.hit = false;
+    out.inside = false;
+    let bestDistSq = maxRadius * maxRadius;
+    if (this.nodes.length === 0) return false;
+
+    const nodes = this.nodes;
+    const verts = this.triVertices;
+    const indices = this.triIndices;
+    const stack = this.closestStack;
+
+    const root = nodes[0];
+    const rdx = lx < root.minX ? root.minX - lx : (lx > root.maxX ? lx - root.maxX : 0);
+    const rdy = ly < root.minY ? root.minY - ly : (ly > root.maxY ? ly - root.maxY : 0);
+    const rdz = lz < root.minZ ? root.minZ - lz : (lz > root.maxZ ? lz - root.maxZ : 0);
+    if (rdx * rdx + rdy * rdy + rdz * rdz > bestDistSq) return false;
+
+    let bestAx = 0, bestAy = 0, bestAz = 0;
+    let bestBx = 0, bestBy = 0, bestBz = 0;
+    let bestCx = 0, bestCy = 0, bestCz = 0;
+    let bestPx = 0, bestPy = 0, bestPz = 0;
+
+    stack[0] = 0;
+    let sp = 1;
+
+    while (sp > 0) {
+      sp--;
+      const node = nodes[stack[sp]];
+      if (node.left === -1) {
+        for (let i = node.triStart; i < node.triStart + node.triCount; i++) {
+          const base = indices[i] * 9;
+          const ax = verts[base],     ay = verts[base + 1], az = verts[base + 2];
+          const bx = verts[base + 3], by = verts[base + 4], bz = verts[base + 5];
+          const cx = verts[base + 6], cy = verts[base + 7], cz = verts[base + 8];
+
+          const abx = bx - ax, aby = by - ay, abz = bz - az;
+          const acx = cx - ax, acy = cy - ay, acz = cz - az;
+          const apx = lx - ax, apy = ly - ay, apz = lz - az;
+
+          const d1 = abx * apx + aby * apy + abz * apz;
+          const d2 = acx * apx + acy * apy + acz * apz;
+          let qx: number, qy: number, qz: number;
+
+          if (d1 <= 0 && d2 <= 0) {
+            qx = ax; qy = ay; qz = az;
+          } else {
+            const bpx = lx - bx, bpy = ly - by, bpz = lz - bz;
+            const d3 = abx * bpx + aby * bpy + abz * bpz;
+            const d4 = acx * bpx + acy * bpy + acz * bpz;
+            if (d3 >= 0 && d4 <= d3) {
+              qx = bx; qy = by; qz = bz;
+            } else {
+              const vc = d1 * d4 - d3 * d2;
+              if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+                const v = d1 / (d1 - d3);
+                qx = ax + v * abx; qy = ay + v * aby; qz = az + v * abz;
+              } else {
+                const cpx = lx - cx, cpy = ly - cy, cpz = lz - cz;
+                const d5 = abx * cpx + aby * cpy + abz * cpz;
+                const d6 = acx * cpx + acy * cpy + acz * cpz;
+                if (d6 >= 0 && d5 <= d6) {
+                  qx = cx; qy = cy; qz = cz;
+                } else {
+                  const vb = d5 * d2 - d1 * d6;
+                  if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+                    const w = d2 / (d2 - d6);
+                    qx = ax + w * acx; qy = ay + w * acy; qz = az + w * acz;
+                  } else {
+                    const va = d3 * d6 - d5 * d4;
+                    if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
+                      const w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+                      qx = bx + w * (cx - bx); qy = by + w * (cy - by); qz = bz + w * (cz - bz);
+                    } else {
+                      const denom = 1.0 / (va + vb + vc);
+                      const v = vb * denom;
+                      const w = vc * denom;
+                      qx = ax + abx * v + acx * w;
+                      qy = ay + aby * v + acy * w;
+                      qz = az + abz * v + acz * w;
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          const dSq = (lx - qx) * (lx - qx) + (ly - qy) * (ly - qy) + (lz - qz) * (lz - qz);
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestPx = qx; bestPy = qy; bestPz = qz;
+            bestAx = ax; bestAy = ay; bestAz = az;
+            bestBx = bx; bestBy = by; bestBz = bz;
+            bestCx = cx; bestCy = cy; bestCz = cz;
+            out.hit = true;
+          }
+        }
+      } else {
+        const leftNode = nodes[node.left];
+        const ldx = lx < leftNode.minX ? leftNode.minX - lx : (lx > leftNode.maxX ? lx - leftNode.maxX : 0);
+        const ldy = ly < leftNode.minY ? leftNode.minY - ly : (ly > leftNode.maxY ? ly - leftNode.maxY : 0);
+        const ldz = lz < leftNode.minZ ? leftNode.minZ - lz : (lz > leftNode.maxZ ? lz - leftNode.maxZ : 0);
+        const lDistSq = ldx * ldx + ldy * ldy + ldz * ldz;
+
+        const rightNode = nodes[node.right];
+        const rx = lx < rightNode.minX ? rightNode.minX - lx : (lx > rightNode.maxX ? lx - rightNode.maxX : 0);
+        const ry = ly < rightNode.minY ? rightNode.minY - ly : (ly > rightNode.maxY ? ly - rightNode.maxY : 0);
+        const rz = lz < rightNode.minZ ? rightNode.minZ - lz : (lz > rightNode.maxZ ? lz - rightNode.maxZ : 0);
+        const rDistSq = rx * rx + ry * ry + rz * rz;
+
+        if (lDistSq < rDistSq) {
+          if (rDistSq <= bestDistSq && sp < stack.length) stack[sp++] = node.right;
+          if (lDistSq <= bestDistSq && sp < stack.length) stack[sp++] = node.left;
+        } else {
+          if (lDistSq <= bestDistSq && sp < stack.length) stack[sp++] = node.left;
+          if (rDistSq <= bestDistSq && sp < stack.length) stack[sp++] = node.right;
+        }
+      }
+    }
+
+    if (!out.hit) return false;
+
+    out.distSq = bestDistSq;
+    out.cx = bestPx; out.cy = bestPy; out.cz = bestPz;
+
+    const dx = lx - bestPx, dy = ly - bestPy, dz = lz - bestPz;
+    const dist = Math.sqrt(bestDistSq);
+
+    const e1x = bestBx - bestAx, e1y = bestBy - bestAy, e1z = bestBz - bestAz;
+    const e2x = bestCx - bestAx, e2y = bestCy - bestAy, e2z = bestCz - bestAz;
+    let tnx = e1y * e2z - e1z * e2y;
+    let tny = e1z * e2x - e1x * e2z;
+    let tnz = e1x * e2y - e1y * e2x;
+    const tnLen = Math.hypot(tnx, tny, tnz);
+    if (tnLen > 1e-8) {
+      tnx /= tnLen; tny /= tnLen; tnz /= tnLen;
+    }
+
+    if (hasPrev && tnLen > 1e-8) {
+      const dDotTn = dx * tnx + dy * tny + dz * tnz;
+      if (dDotTn < -1e-6) {
+        const pdx = prevLx - bestPx, pdy = prevLy - bestPy, pdz = prevLz - bestPz;
+        const pLen = Math.hypot(pdx, pdy, pdz);
+        if (pLen > 1e-6 && pLen < maxRadius * 1.1 && (pdx * tnx + pdy * tny + pdz * tnz) > 0) {
+          out.inside = true;
+          out.nx = tnx; out.ny = tny; out.nz = tnz;
+          return true;
+        }
+      }
+    }
+
+    if (dist > 1e-6) {
+      out.nx = dx / dist;
+      out.ny = dy / dist;
+      out.nz = dz / dist;
+    } else if (tnLen > 1e-8) {
+      if (hasPrev) {
+        const pdx = prevLx - bestPx, pdy = prevLy - bestPy, pdz = prevLz - bestPz;
+        if (tnx * pdx + tny * pdy + tnz * pdz < 0) {
+          tnx = -tnx; tny = -tny; tnz = -tnz;
+        }
+      }
+      out.nx = tnx; out.ny = tny; out.nz = tnz;
+    } else {
+      out.nx = 0; out.ny = 1; out.nz = 0;
+    }
+    return true;
+  }
+
   public dispose(): void {
     this.nodes = [];
   }
@@ -612,7 +802,26 @@ function trianglesIntersect(
  * GC(가비지 컬렉션) 0바이트 고성능 실시간 베지어 튜브 클래스
  * rootModel(gltf.scene) 로컬 좌표계에서 연산하여 블렌더 단위(m) 반지름과 1:1 매칭됨
  */
+interface HoseColliderContext {
+  id: string;
+  collider: PartCollisionCollider;
+  rootToJoint: THREE.Matrix4;
+  jointToRoot: THREE.Matrix4;
+  minX: number; minY: number; minZ: number;
+  maxX: number; maxY: number; maxZ: number;
+  scaleAvg: number;
+}
+
+const _hoseClosestOut = {
+  hit: false,
+  inside: false,
+  distSq: 0,
+  cx: 0, cy: 0, cz: 0,
+  nx: 0, ny: 0, nz: 0
+};
+
 class HighPerfDynamicHose {
+  public readonly name: string;
   private rootModel: THREE.Object3D;
   private anchorStart: THREE.Object3D;
   private anchorEnd: THREE.Object3D;
@@ -626,10 +835,21 @@ class HighPerfDynamicHose {
   private tension: number;
   private startTension: number;
   private endTension: number;
+  private collisionConfig: CablesCollisionConfig;
+
+  private nodeCount: number;
+  private positions: Float32Array;
+  private prevPositions: Float32Array;
+  private bezierTargets: Float32Array;
+  private restSegLens: Float32Array;
+  private restTotalLength = 0;
+  private splinePoints: THREE.Vector3[];
+  private splineCurve: THREE.CatmullRomCurve3;
+  private attachedJointStart: string | null = null;
+  private attachedJointEnd: string | null = null;
 
   private localAxisStart = new THREE.Vector3(0, 1, 0);
   private localAxisEnd = new THREE.Vector3(0, 1, 0);
-  private localRefAxis = new THREE.Vector3(1, 0, 0);
 
   private posAttr: THREE.BufferAttribute;
   private normAttr: THREE.BufferAttribute;
@@ -639,6 +859,7 @@ class HighPerfDynamicHose {
   private cosTable: Float32Array;
   private sinTable: Float32Array;
 
+  private samplePoints: THREE.Vector3[];
   private tangents: THREE.Vector3[];
   private normals: THREE.Vector3[];
   private binormals: THREE.Vector3[];
@@ -651,9 +872,16 @@ class HighPerfDynamicHose {
   private vEnd = new THREE.Vector3();
   private dirStart = new THREE.Vector3();
   private dirEnd = new THREE.Vector3();
-  private refStart = new THREE.Vector3();
   private pCurr = new THREE.Vector3();
   private rotAxis = new THREE.Vector3();
+  private prevTangent0 = new THREE.Vector3();
+  private prevNormal0 = new THREE.Vector3();
+  private hasPrevFrame = false;
+  private frameQuat = new THREE.Quaternion();
+  private rmfV1 = new THREE.Vector3();
+  private rmfV2 = new THREE.Vector3();
+  private rmfRL = new THREE.Vector3();
+  private rmfTL = new THREE.Vector3();
 
   constructor(options: {
     name: string;
@@ -667,7 +895,9 @@ class HighPerfDynamicHose {
     tension?: number;
     startTension?: number;
     endTension?: number;
+    collision?: Partial<CablesCollisionConfig>;
   }) {
+    this.name = options.name;
     this.rootModel = options.rootModel;
     this.anchorStart = options.anchorStart;
     this.anchorEnd = options.anchorEnd;
@@ -677,6 +907,19 @@ class HighPerfDynamicHose {
     this.tension = options.tension ?? 0.45;
     this.startTension = options.startTension ?? this.tension;
     this.endTension = options.endTension ?? this.tension;
+    this.collisionConfig = { ...DEFAULT_CABLES_COLLISION_CONFIG, ...(options.collision || {}) };
+
+    this.attachedJointStart = this.findAttachedJointId(this.anchorStart);
+    this.attachedJointEnd = this.findAttachedJointId(this.anchorEnd);
+
+    this.nodeCount = Math.max(8, Math.round(this.collisionConfig.subdivisions ?? 28)) + 1;
+    const vecLen = this.nodeCount * 3;
+    this.positions = new Float32Array(vecLen);
+    this.prevPositions = new Float32Array(vecLen);
+    this.bezierTargets = new Float32Array(vecLen);
+    this.restSegLens = new Float32Array(this.nodeCount - 1);
+    this.splinePoints = Array.from({ length: this.nodeCount }, () => new THREE.Vector3());
+    this.splineCurve = new THREE.CatmullRomCurve3(this.splinePoints, false, 'centripetal', 0.5);
 
     this.curve = new THREE.CubicBezierCurve3(
       new THREE.Vector3(),
@@ -686,6 +929,7 @@ class HighPerfDynamicHose {
     );
 
     const pointCount = this.tubularSegments + 1;
+    this.samplePoints = Array.from({ length: pointCount }, () => new THREE.Vector3());
     this.tangents = Array.from({ length: pointCount }, () => new THREE.Vector3());
     this.normals = Array.from({ length: pointCount }, () => new THREE.Vector3());
     this.binormals = Array.from({ length: pointCount }, () => new THREE.Vector3());
@@ -699,8 +943,8 @@ class HighPerfDynamicHose {
     }
 
     this.updateCurveControlPoints();
+    this.initRestStateFromBezier();
 
-    // 최초 1회만 TubeGeometry를 생성하여 인덱스 및 UV 구조 확보
     this.geometry = new THREE.TubeGeometry(
       this.curve,
       this.tubularSegments,
@@ -720,17 +964,273 @@ class HighPerfDynamicHose {
     this.mesh.receiveShadow = false;
     this.mesh.frustumCulled = false;
 
-    // 첫 프레임 정점 정렬 수행
     this.update();
   }
 
+  private findAttachedJointId(node: THREE.Object3D): string | null {
+    let curr: THREE.Object3D | null = node;
+    while (curr && curr !== this.rootModel) {
+      if (curr.name && curr.name.endsWith('_joint')) {
+        return curr.name;
+      }
+      curr = curr.parent;
+    }
+    return null;
+  }
+
+  private initRestStateFromBezier(): void {
+    const tmp = new THREE.Vector3();
+    for (let i = 0; i < this.nodeCount; i++) {
+      const u = i / (this.nodeCount - 1);
+      this.curve.getPointAt(u, tmp);
+      const base = i * 3;
+      this.positions[base] = tmp.x;
+      this.positions[base + 1] = tmp.y;
+      this.positions[base + 2] = tmp.z;
+      this.splinePoints[i].copy(tmp);
+    }
+    this.prevPositions.set(this.positions);
+
+    let totalLen = 0;
+    for (let i = 0; i < this.nodeCount - 1; i++) {
+      const b0 = i * 3;
+      const b1 = (i + 1) * 3;
+      const len = Math.hypot(
+        this.positions[b1] - this.positions[b0],
+        this.positions[b1 + 1] - this.positions[b0 + 1],
+        this.positions[b1 + 2] - this.positions[b0 + 2]
+      );
+      this.restSegLens[i] = Math.max(1e-5, len);
+      totalLen += this.restSegLens[i];
+    }
+    this.restTotalLength = totalLen;
+  }
+
+  public recalibrateRestBaseline(contexts: HoseColliderContext[], floorLocalY: number | null): void {
+    if (contexts.length === 0) return;
+    this.solvePhysics(contexts, floorLocalY);
+    let totalLen = 0;
+    for (let i = 0; i < this.nodeCount - 1; i++) {
+      const b0 = i * 3;
+      const b1 = (i + 1) * 3;
+      const len = Math.hypot(
+        this.positions[b1] - this.positions[b0],
+        this.positions[b1 + 1] - this.positions[b0 + 1],
+        this.positions[b1 + 2] - this.positions[b0 + 2]
+      );
+      if (len > this.restSegLens[i]) {
+        this.restSegLens[i] = len;
+      }
+      totalLen += this.restSegLens[i];
+    }
+    this.restTotalLength = totalLen;
+    this.prevPositions.set(this.positions);
+  }
+
+  public getNodeCount(): number {
+    return this.nodeCount;
+  }
+
+  public getRadius(): number {
+    return this.radius;
+  }
+
+  public getPositionsBuffer(): Float32Array {
+    return this.positions;
+  }
+
+  public solvePhysics(
+    contexts: HoseColliderContext[],
+    floorLocalY: number | null
+  ): void {
+    this.updateCurveControlPoints();
+
+    if (contexts.length === 0) {
+      this.initRestStateFromBezier();
+      return;
+    }
+
+    const N = this.nodeCount;
+    const pos = this.positions;
+    const prev = this.prevPositions;
+    const rest = this.restSegLens;
+    const conf = this.collisionConfig;
+
+    const iterations = Math.max(4, Math.round(conf.iterations ?? 12));
+    const margin = Math.max(0, Number(conf.surfaceMargin ?? 0.004));
+    const minDist = this.radius + margin;
+    const stiffness = THREE.MathUtils.clamp(Number(conf.stiffness ?? 0.95), 0.1, 1.0);
+    const clearance = Math.max(0, Math.round(conf.anchorClearanceNodes ?? 2));
+
+    const bTargets = this.bezierTargets;
+    for (let i = 0; i < N; i++) {
+      const u = i / (N - 1);
+      this.curve.getPointAt(u, this.pCurr);
+      const b = i * 3;
+      bTargets[b] = this.pCurr.x;
+      bTargets[b + 1] = this.pCurr.y;
+      bTargets[b + 2] = this.pCurr.z;
+    }
+
+    const initPull = 0.65 * stiffness;
+    pos[0] = this.vStart.x;
+    pos[1] = this.vStart.y;
+    pos[2] = this.vStart.z;
+
+    const lastIdx = (N - 1) * 3;
+    pos[lastIdx] = this.vEnd.x;
+    pos[lastIdx + 1] = this.vEnd.y;
+    pos[lastIdx + 2] = this.vEnd.z;
+
+    for (let i = 1; i < N - 1; i++) {
+      const b = i * 3;
+      const isEndpointZone = i <= clearance || i >= N - 1 - clearance;
+      const pull = isEndpointZone ? Math.max(initPull, 0.85) : initPull;
+      pos[b]     = prev[b]     + (bTargets[b] - prev[b]) * pull;
+      pos[b + 1] = prev[b + 1] + (bTargets[b + 1] - prev[b + 1]) * pull;
+      pos[b + 2] = prev[b + 2] + (bTargets[b + 2] - prev[b + 2]) * pull;
+    }
+
+    const shapePull = stiffness * 0.22;
+    const endShapePull = Math.min(0.85, stiffness * 0.65);
+    for (let iter = 0; iter < iterations; iter++) {
+      for (let i = 1; i < N - 1; i++) {
+        const b = i * 3;
+        const p = (i <= clearance || i >= N - 1 - clearance) ? endShapePull : shapePull;
+        pos[b]     += (bTargets[b] - pos[b]) * p;
+        pos[b + 1] += (bTargets[b + 1] - pos[b + 1]) * p;
+        pos[b + 2] += (bTargets[b + 2] - pos[b + 2]) * p;
+      }
+
+      const forward = (iter & 1) === 0;
+      for (let step = 0; step < N - 1; step++) {
+        const i = forward ? step : (N - 2 - step);
+        const i0 = i * 3;
+        const i1 = (i + 1) * 3;
+        const dx = pos[i1] - pos[i0];
+        const dy = pos[i1 + 1] - pos[i0 + 1];
+        const dz = pos[i1 + 2] - pos[i0 + 2];
+        const len = Math.hypot(dx, dy, dz);
+        if (len < 1e-8) continue;
+
+        const diff = (len - rest[i]) / len;
+        const w0 = i === 0 ? 0.0 : 1.0;
+        const w1 = i + 1 === N - 1 ? 0.0 : 1.0;
+        const wSum = w0 + w1;
+        if (wSum <= 0) continue;
+
+        const corr = diff / wSum;
+        if (w0 > 0) {
+          pos[i0]     += dx * corr * w0;
+          pos[i0 + 1] += dy * corr * w0;
+          pos[i0 + 2] += dz * corr * w0;
+        }
+        if (w1 > 0) {
+          pos[i1]     -= dx * corr * w1;
+          pos[i1 + 1] -= dy * corr * w1;
+          pos[i1 + 2] -= dz * corr * w1;
+        }
+      }
+
+      const bendBlend = stiffness * 0.25;
+      for (let i = 1; i < N - 1; i++) {
+        const bPrev = (i - 1) * 3;
+        const b = i * 3;
+        const bNext = (i + 1) * 3;
+        const mx = (pos[bPrev] + pos[bNext]) * 0.5;
+        const my = (pos[bPrev + 1] + pos[bNext + 1]) * 0.5;
+        const mz = (pos[bPrev + 2] + pos[bNext + 2]) * 0.5;
+        pos[b]     += (mx - pos[b]) * bendBlend;
+        pos[b + 1] += (my - pos[b + 1]) * bendBlend;
+        pos[b + 2] += (mz - pos[b + 2]) * bendBlend;
+      }
+
+      for (let i = 1; i < N - 1; i++) {
+        const b = i * 3;
+        let px = pos[b], py = pos[b + 1], pz = pos[b + 2];
+        const prx = prev[b], pry = prev[b + 1], prz = prev[b + 2];
+
+        for (let c = 0; c < contexts.length; c++) {
+          const ctx = contexts[c];
+          if (i <= clearance && ctx.id === this.attachedJointStart) continue;
+          if (i >= N - 1 - clearance && ctx.id === this.attachedJointEnd) continue;
+
+          if (
+            px < ctx.minX - minDist || px > ctx.maxX + minDist ||
+            py < ctx.minY - minDist || py > ctx.maxY + minDist ||
+            pz < ctx.minZ - minDist || pz > ctx.maxZ + minDist
+          ) {
+            continue;
+          }
+
+          const rtj = ctx.rootToJoint.elements;
+          const lx = rtj[0] * px + rtj[4] * py + rtj[8] * pz + rtj[12];
+          const ly = rtj[1] * px + rtj[5] * py + rtj[9] * pz + rtj[13];
+          const lz = rtj[2] * px + rtj[6] * py + rtj[10] * pz + rtj[14];
+
+          const plx = rtj[0] * prx + rtj[4] * pry + rtj[8] * prz + rtj[12];
+          const ply = rtj[1] * prx + rtj[5] * pry + rtj[9] * prz + rtj[13];
+          const plz = rtj[2] * prx + rtj[6] * pry + rtj[10] * prz + rtj[14];
+
+          const localMinDist = minDist / ctx.scaleAvg;
+          const searchRadius = localMinDist * 1.6;
+
+          if (!ctx.collider.findClosestSurfacePoint(lx, ly, lz, searchRadius, plx, ply, plz, true, _hoseClosestOut)) {
+            continue;
+          }
+
+          const distLocal = Math.sqrt(_hoseClosestOut.distSq);
+          if (!_hoseClosestOut.inside && distLocal >= localMinDist) {
+            continue;
+          }
+
+          const jtr = ctx.jointToRoot.elements;
+          const sx = jtr[0] * _hoseClosestOut.cx + jtr[4] * _hoseClosestOut.cy + jtr[8] * _hoseClosestOut.cz + jtr[12];
+          const sy = jtr[1] * _hoseClosestOut.cx + jtr[5] * _hoseClosestOut.cy + jtr[9] * _hoseClosestOut.cz + jtr[13];
+          const sz = jtr[2] * _hoseClosestOut.cx + jtr[6] * _hoseClosestOut.cy + jtr[10] * _hoseClosestOut.cz + jtr[14];
+
+          let rnx = jtr[0] * _hoseClosestOut.nx + jtr[4] * _hoseClosestOut.ny + jtr[8] * _hoseClosestOut.nz;
+          let rny = jtr[1] * _hoseClosestOut.nx + jtr[5] * _hoseClosestOut.ny + jtr[9] * _hoseClosestOut.nz;
+          let rnz = jtr[2] * _hoseClosestOut.nx + jtr[6] * _hoseClosestOut.ny + jtr[10] * _hoseClosestOut.nz;
+          const rnLen = Math.hypot(rnx, rny, rnz);
+          if (rnLen < 1e-8) continue;
+          rnx /= rnLen; rny /= rnLen; rnz /= rnLen;
+
+          px = sx + rnx * minDist;
+          py = sy + rny * minDist;
+          pz = sz + rnz * minDist;
+        }
+
+        if (floorLocalY !== null && py < floorLocalY + minDist) {
+          py = floorLocalY + minDist;
+        }
+
+        pos[b] = px; pos[b + 1] = py; pos[b + 2] = pz;
+      }
+
+      pos[0] = this.vStart.x; pos[1] = this.vStart.y; pos[2] = this.vStart.z;
+      pos[lastIdx] = this.vEnd.x; pos[lastIdx + 1] = this.vEnd.y; pos[lastIdx + 2] = this.vEnd.z;
+    }
+
+    prev.set(pos);
+  }
+
+  public rebuildTubeFromSpline(): void {
+    const N = this.nodeCount;
+    for (let i = 0; i < N; i++) {
+      const b = i * 3;
+      this.splinePoints[i].set(this.positions[b], this.positions[b + 1], this.positions[b + 2]);
+    }
+    this.splineCurve.updateArcLengths();
+    this.computeFramesOnCurve(this.splineCurve);
+    this.fillGeometryFromSamples();
+  }
+
   private updateCurveControlPoints(): void {
-    // 앵커들의 부모 계층만 국소적으로 월드 행렬 갱신 (전체 씬 그래프 순회 방지 - CPU 최적화)
     this.rootModel.updateWorldMatrix(true, false);
     this.anchorStart.updateWorldMatrix(true, false);
     this.anchorEnd.updateWorldMatrix(true, false);
 
-    // rootModel(gltf.scene) 기준 로컬 변환 행렬 계산
     this.invRootMatrix.copy(this.rootModel.matrixWorld).invert();
     this.relMatrixStart.multiplyMatrices(this.invRootMatrix, this.anchorStart.matrixWorld);
     this.relMatrixEnd.multiplyMatrices(this.invRootMatrix, this.anchorEnd.matrixWorld);
@@ -741,62 +1241,126 @@ class HighPerfDynamicHose {
     this.dirStart.copy(this.localAxisStart).transformDirection(this.relMatrixStart);
     this.dirEnd.copy(this.localAxisEnd).transformDirection(this.relMatrixEnd);
 
-    // 시작 앵커와 함께 회전하는 기준 축 (튜브 비틀림 스냅 현상 원천 방지)
-    this.refStart.copy(this.localRefAxis).transformDirection(this.relMatrixStart);
-
     const dist = this.vStart.distanceTo(this.vEnd);
-    const handleLengthStart = Math.max(dist * this.startTension, this.radius * 0.5);
-    const handleLengthEnd = Math.max(dist * this.endTension, this.radius * 0.5);
+    const minHandle = this.radius * 0.5;
+    let handleLengthStart = Math.max(dist * this.startTension, minHandle);
+    let handleLengthEnd = Math.max(dist * this.endTension, minHandle);
 
     this.curve.v0.copy(this.vStart);
+    this.curve.v3.copy(this.vEnd);
+
+    if (this.restTotalLength > 1e-4) {
+      if (dist < this.restTotalLength * 0.995) {
+        const wS = Math.max(this.startTension, 0.05);
+        const wE = Math.max(this.endTension, 0.05);
+        const avgW = (wS + wE) * 0.5;
+        let lo = minHandle / Math.max(wS, wE);
+        let hi = Math.max(this.restTotalLength * 0.95, dist * avgW * 2.2) / avgW;
+        for (let k = 0; k < 8; k++) {
+          const mid = (lo + hi) * 0.5;
+          this.curve.v1.copy(this.vStart).addScaledVector(this.dirStart, Math.max(mid * wS, minHandle));
+          this.curve.v2.copy(this.vEnd).addScaledVector(this.dirEnd, Math.max(mid * wE, minHandle));
+          this.curve.updateArcLengths();
+          if (this.curve.getLength() < this.restTotalLength) {
+            lo = mid;
+          } else {
+            hi = mid;
+          }
+        }
+        const bestScale = (lo + hi) * 0.5;
+        handleLengthStart = Math.max(bestScale * wS, minHandle);
+        handleLengthEnd = Math.max(bestScale * wE, minHandle);
+      } else {
+        handleLengthStart = minHandle;
+        handleLengthEnd = minHandle;
+      }
+    }
+
     this.curve.v1.copy(this.vStart).addScaledVector(this.dirStart, handleLengthStart);
     this.curve.v2.copy(this.vEnd).addScaledVector(this.dirEnd, handleLengthEnd);
-    this.curve.v3.copy(this.vEnd);
+    this.curve.updateArcLengths();
   }
 
-  private computeFrames(): void {
+  private computeFramesOnCurve(targetCurve: THREE.Curve<THREE.Vector3>): void {
     const segments = this.tubularSegments;
 
     for (let i = 0; i <= segments; i++) {
-      this.curve.getTangentAt(i / segments, this.tangents[i]);
+      const u = i / segments;
+      targetCurve.getPointAt(u, this.samplePoints[i]);
+      targetCurve.getTangentAt(u, this.tangents[i]).normalize();
     }
 
-    // 앵커의 로컬 기준 축을 사용해 첫 세그먼트 Normal 결정 (연속성 보장)
     const t0 = this.tangents[0];
-    this.normals[0].crossVectors(t0, this.refStart);
-    if (this.normals[0].lengthSq() < 1e-6) {
-      this.refStart.set(0, 1, 0);
-      if (Math.abs(t0.y) > 0.9) this.refStart.set(1, 0, 0);
-      this.normals[0].crossVectors(t0, this.refStart);
+    if (!this.hasPrevFrame) {
+      this.rotAxis.set(Math.abs(t0.y) > 0.9 ? 1 : 0, Math.abs(t0.y) > 0.9 ? 0 : 1, 0);
+      this.normals[0].crossVectors(t0, this.rotAxis).normalize();
+      this.hasPrevFrame = true;
+    } else {
+      const dot = THREE.MathUtils.clamp(this.prevTangent0.dot(t0), -1, 1);
+      if (dot > -0.9999) {
+        this.frameQuat.setFromUnitVectors(this.prevTangent0, t0);
+        this.normals[0].copy(this.prevNormal0).applyQuaternion(this.frameQuat);
+      } else {
+        this.normals[0].copy(this.prevNormal0);
+      }
+      const nDotT = this.normals[0].dot(t0);
+      this.normals[0].addScaledVector(t0, -nDotT);
+      if (this.normals[0].lengthSq() < 1e-8) {
+        this.rotAxis.set(Math.abs(t0.y) > 0.9 ? 1 : 0, Math.abs(t0.y) > 0.9 ? 0 : 1, 0);
+        this.normals[0].crossVectors(t0, this.rotAxis);
+      }
+      this.normals[0].normalize();
     }
-    this.normals[0].normalize();
+
+    this.prevTangent0.copy(t0);
+    this.prevNormal0.copy(this.normals[0]);
     this.binormals[0].crossVectors(t0, this.normals[0]).normalize();
 
-    // Parallel Transport Frame (Bishop Frame) 전파
-    for (let i = 1; i <= segments; i++) {
-      const prevT = this.tangents[i - 1];
-      const currT = this.tangents[i];
+    for (let i = 0; i < segments; i++) {
+      const xi = this.samplePoints[i];
+      const xiNext = this.samplePoints[i + 1];
+      const ti = this.tangents[i];
+      const tiNext = this.tangents[i + 1];
+      const ri = this.normals[i];
+      const riNext = this.normals[i + 1];
 
-      this.rotAxis.crossVectors(prevT, currT);
-      const axisLen = this.rotAxis.length();
+      this.rmfV1.subVectors(xiNext, xi);
+      const c1 = this.rmfV1.lengthSq();
 
-      if (axisLen > 1e-6) {
-        this.rotAxis.multiplyScalar(1 / axisLen);
-        const dot = THREE.MathUtils.clamp(prevT.dot(currT), -1, 1);
-        const theta = Math.acos(dot);
-        this.normals[i].copy(this.normals[i - 1]).applyAxisAngle(this.rotAxis, theta);
+      if (c1 > 1e-12) {
+        const invC1Two = 2 / c1;
+        this.rmfRL.copy(ri).addScaledVector(this.rmfV1, -invC1Two * this.rmfV1.dot(ri));
+        this.rmfTL.copy(ti).addScaledVector(this.rmfV1, -invC1Two * this.rmfV1.dot(ti));
+
+        this.rmfV2.subVectors(tiNext, this.rmfTL);
+        const c2 = this.rmfV2.lengthSq();
+        if (c2 > 1e-12) {
+          riNext.copy(this.rmfRL).addScaledVector(this.rmfV2, -(2 / c2) * this.rmfV2.dot(this.rmfRL));
+        } else {
+          riNext.copy(this.rmfRL);
+        }
       } else {
-        this.normals[i].copy(this.normals[i - 1]);
+        const dot = THREE.MathUtils.clamp(ti.dot(tiNext), -1, 1);
+        if (dot > -0.9999) {
+          this.frameQuat.setFromUnitVectors(ti, tiNext);
+          riNext.copy(ri).applyQuaternion(this.frameQuat);
+        } else {
+          riNext.copy(ri);
+        }
       }
 
-      this.binormals[i].crossVectors(currT, this.normals[i]).normalize();
+      const rDotT = riNext.dot(tiNext);
+      riNext.addScaledVector(tiNext, -rDotT);
+      if (riNext.lengthSq() < 1e-8) {
+        this.rotAxis.set(Math.abs(tiNext.y) > 0.9 ? 1 : 0, Math.abs(tiNext.y) > 0.9 ? 0 : 1, 0);
+        riNext.crossVectors(tiNext, this.rotAxis);
+      }
+      riNext.normalize();
+      this.binormals[i + 1].crossVectors(tiNext, riNext).normalize();
     }
   }
 
-  public update(): void {
-    this.updateCurveControlPoints();
-    this.computeFrames();
-
+  private fillGeometryFromSamples(): void {
     const segments = this.tubularSegments;
     const radial = this.radialSegments;
     const radius = this.radius;
@@ -804,8 +1368,7 @@ class HighPerfDynamicHose {
     let ptr = 0;
 
     for (let i = 0; i <= segments; i++) {
-      const u = i / segments;
-      this.curve.getPointAt(u, this.pCurr);
+      const p = this.samplePoints[i];
 
       const Nx = this.normals[i].x;
       const Ny = this.normals[i].y;
@@ -832,9 +1395,9 @@ class HighPerfDynamicHose {
         this.normArray[ptr + 1] = ny;
         this.normArray[ptr + 2] = nz;
 
-        this.posArray[ptr] = this.pCurr.x + radius * nx;
-        this.posArray[ptr + 1] = this.pCurr.y + radius * ny;
-        this.posArray[ptr + 2] = this.pCurr.z + radius * nz;
+        this.posArray[ptr] = p.x + radius * nx;
+        this.posArray[ptr + 1] = p.y + radius * ny;
+        this.posArray[ptr + 2] = p.z + radius * nz;
 
         ptr += 3;
       }
@@ -842,6 +1405,11 @@ class HighPerfDynamicHose {
 
     this.posAttr.needsUpdate = true;
     this.normAttr.needsUpdate = true;
+  }
+
+  public update(): void {
+    this.updateCurveControlPoints();
+    this.rebuildTubeFromSpline();
   }
 
   public dispose(): void {
@@ -861,8 +1429,8 @@ class HighPerfDynamicHose {
  */
 class DynamicPistonLink {
   public readonly id: string;
-  private readonly anchorA: THREE.Object3D;
-  private readonly anchorB: THREE.Object3D;
+  public readonly anchorA: THREE.Object3D;
+  public readonly anchorB: THREE.Object3D;
   private readonly restQuatA = new THREE.Quaternion();
   private readonly restQuatB = new THREE.Quaternion();
   private readonly restDirA = new THREE.Vector3();
@@ -1472,18 +2040,17 @@ class ThreeViewerEngine {
   private contactShadowTargetJoint: THREE.Object3D | null = null;
   private _tempFloorPos = new THREE.Vector3();
   private _tempCamTarget = new THREE.Vector3();
-  private modelLoadedSizeText: string = "OK";
-  private envLoadedSizeText: string = "1.5MB";
 
   // 물리 충돌(BVH) 및 텔레메트리 프로퍼티
   public jointTelemetry: Record<string, JointTelemetry> = {};
   public partColliders: Record<string, PartCollisionCollider> = {};
+  public hosePartColliders: Record<string, PartCollisionCollider> = {};
   public activeCollisionPairs: [string, string][] = [];
   public lastCollisionPair: [string, string] | null = null;
   private pairMaskedTrianglesA = new Map<string, Set<number>>();
   private pairMaskedTrianglesB = new Map<string, Set<number>>();
-  private bvhStackA = new Int32Array(128);
-  private bvhStackB = new Int32Array(128);
+  private bvhStackA = new Int32Array(4096);
+  private bvhStackB = new Int32Array(4096);
   private invAMatrix = new THREE.Matrix4();
   private bToAMatrix = new THREE.Matrix4();
   public isCalibrationBypass = false;
@@ -1646,9 +2213,6 @@ class ThreeViewerEngine {
         this.getFileSize(modelUrl, 2.5 * 1024 * 1024)
       ]);
 
-      this.envLoadedSizeText = `${(envBytes / (1024 * 1024)).toFixed(1)}MB`;
-      this.modelLoadedSizeText = `${(modelBytes / (1024 * 1024)).toFixed(1)}MB`;
-
       const totalBytes = coreBytes + envBytes + modelBytes;
       // Core Engine 목표 누적 % (최소 20%, 최대 70%)
       const coreTargetPct = Math.min(70, Math.max(20, Math.round((coreBytes / totalBytes) * 100)));
@@ -1776,20 +2340,12 @@ class ThreeViewerEngine {
 
   // ============== HELPER MATH & LOGICS ==============
 
-  private mapRangeClamped(value: number, inMin: number, inMax: number, outMin: number, outMax: number) {
-    const trueMin = Math.min(inMin, inMax);
-    const trueMax = Math.max(inMin, inMax);
-    const clampedVal = Math.max(trueMin, Math.min(trueMax, value));
-    if (Math.abs(inMax - inMin) < 0.0001) return outMin;
-    return (clampedVal - inMin) * (outMax - outMin) / (inMax - inMin) + outMin;
-  }
-
   private resolveConfigVariables(data: any) {
     const config = this.configUrlParams!.visuals;
     const vars = data.variables;
     const joints = data.joints;
     const compute = (expr: string) => {
-      let processed = expr.replace(/\$([a-zA-Z0-9_]+)/g, (match, varName) => {
+      let processed = expr.replace(/\$([a-zA-Z0-9_]+)/g, (_match, varName) => {
         return (vars[varName] === undefined) ? '0' : vars[varName].toString();
       });
       try { return new Function('return ' + processed)(); } catch (e) { return 0; }
@@ -1816,13 +2372,27 @@ class ThreeViewerEngine {
       if (data.visuals.base_plate) Object.assign(config.base_plate, data.visuals.base_plate);
       if (data.visuals.joint_rings) Object.assign(config.joint_rings, data.visuals.joint_rings);
       if (data.visuals.debug !== undefined) config.debug = data.visuals.debug;
-      if (data.visuals.cables) Object.assign(config.cables, data.visuals.cables);
+      if (data.visuals.cables) {
+        const prevCol = config.cables.collision;
+        Object.assign(config.cables, data.visuals.cables);
+        config.cables.collision = {
+          ...DEFAULT_CABLES_COLLISION_CONFIG,
+          ...(prevCol || {}),
+          ...(data.visuals.cables.collision || {})
+        };
+      }
       if (data.visuals.pistons) Object.assign(config.pistons, data.visuals.pistons);
       if (data.visuals.collision) Object.assign(config.collision, data.visuals.collision);
       if (data.visuals.led) Object.assign(config.led, data.visuals.led);
     }
     if (data.cables) {
+      const prevCol = config.cables.collision;
       Object.assign(config.cables, data.cables);
+      config.cables.collision = {
+        ...DEFAULT_CABLES_COLLISION_CONFIG,
+        ...(prevCol || {}),
+        ...(data.cables.collision || {})
+      };
     }
     if (data.pistons) {
       Object.assign(config.pistons, data.pistons);
@@ -1911,7 +2481,7 @@ class ThreeViewerEngine {
     if (debugMode) {
       material = new THREE.MeshBasicMaterial({ color: 0x00ff00, wireframe: true, depthTest: false });
     } else {
-      const glowColor = new THREE.Color(visualConfig.color);
+      const glowColor = new THREE.Color(resolveCssColor(visualConfig.color, 'var(--color-secondary)'));
       glowColor.multiplyScalar(1.8);
       material = new THREE.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0, side: THREE.DoubleSide, toneMapped: true });
     }
@@ -2013,11 +2583,138 @@ class ThreeViewerEngine {
         radialSegments: Number(itemOverride.radialSegments ?? cableConfig.radialSegments ?? 16),
         tension: baseTension,
         startTension: itemOverride.startTension !== undefined ? Number(itemOverride.startTension) : baseTension,
-        endTension: itemOverride.endTension !== undefined ? Number(itemOverride.endTension) : baseTension
+        endTension: itemOverride.endTension !== undefined ? Number(itemOverride.endTension) : baseTension,
+        collision: cableConfig.collision
       });
 
       model.add(hose.mesh);
       this.dynamicHoses.push(hose);
+    }
+
+    if (this.dynamicHoses.length > 0) {
+      const contexts = this.buildHoseColliderContexts();
+      const floorLocalY = this.computeHoseFloorLocalY();
+      for (const hose of this.dynamicHoses) {
+        hose.recalibrateRestBaseline(contexts, floorLocalY);
+      }
+    }
+  }
+
+  private hoseColliderContexts: HoseColliderContext[] = [];
+  private _hoseInvRoot = new THREE.Matrix4();
+  private _hoseInvJoint = new THREE.Matrix4();
+  private _hoseCornerVec = new THREE.Vector3();
+
+  private computeHoseFloorLocalY(): number | null {
+    if (!this.currentModelRoot || !this.contactShadowTargetJoint) return null;
+    this.currentModelRoot.updateWorldMatrix(true, false);
+    this.contactShadowTargetJoint.updateWorldMatrix(true, false);
+    this._hoseInvRoot.copy(this.currentModelRoot.matrixWorld).invert();
+    this._hoseCornerVec.setFromMatrixPosition(this.contactShadowTargetJoint.matrixWorld).applyMatrix4(this._hoseInvRoot);
+    return this._hoseCornerVec.y;
+  }
+
+  private buildHoseColliderContexts(): HoseColliderContext[] {
+    if (!this.currentModelRoot) return [];
+    const sourceColliders = Object.keys(this.hosePartColliders).length > 0
+      ? this.hosePartColliders
+      : this.partColliders;
+    const colliderKeys = Object.keys(sourceColliders);
+    if (colliderKeys.length === 0) return [];
+
+    this.currentModelRoot.updateWorldMatrix(true, false);
+    this._hoseInvRoot.copy(this.currentModelRoot.matrixWorld).invert();
+
+    while (this.hoseColliderContexts.length < colliderKeys.length) {
+      this.hoseColliderContexts.push({
+        id: '',
+        collider: null as any,
+        rootToJoint: new THREE.Matrix4(),
+        jointToRoot: new THREE.Matrix4(),
+        minX: 0, minY: 0, minZ: 0,
+        maxX: 0, maxY: 0, maxZ: 0,
+        scaleAvg: 1
+      });
+    }
+    this.hoseColliderContexts.length = colliderKeys.length;
+
+    for (let i = 0; i < colliderKeys.length; i++) {
+      const id = colliderKeys[i];
+      const col = sourceColliders[id];
+      const ctx = this.hoseColliderContexts[i];
+      col.jointObj.updateWorldMatrix(true, false);
+
+      ctx.id = id;
+      ctx.collider = col;
+      ctx.jointToRoot.multiplyMatrices(this._hoseInvRoot, col.jointObj.matrixWorld);
+      this._hoseInvJoint.copy(col.jointObj.matrixWorld).invert();
+      ctx.rootToJoint.multiplyMatrices(this._hoseInvJoint, this.currentModelRoot.matrixWorld);
+
+      const e = ctx.jointToRoot.elements;
+      const sx = Math.hypot(e[0], e[1], e[2]);
+      const sy = Math.hypot(e[4], e[5], e[6]);
+      const sz = Math.hypot(e[8], e[9], e[10]);
+      ctx.scaleAvg = Math.max(1e-4, (sx + sy + sz) / 3);
+
+      const bMin = col.localBox.min;
+      const bMax = col.localBox.max;
+      let minX = Infinity, minY = Infinity, minZ = Infinity;
+      let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      for (let corner = 0; corner < 8; corner++) {
+        this._hoseCornerVec.set(
+          (corner & 1) ? bMax.x : bMin.x,
+          (corner & 2) ? bMax.y : bMin.y,
+          (corner & 4) ? bMax.z : bMin.z
+        ).applyMatrix4(ctx.jointToRoot);
+        if (this._hoseCornerVec.x < minX) minX = this._hoseCornerVec.x;
+        if (this._hoseCornerVec.y < minY) minY = this._hoseCornerVec.y;
+        if (this._hoseCornerVec.z < minZ) minZ = this._hoseCornerVec.z;
+        if (this._hoseCornerVec.x > maxX) maxX = this._hoseCornerVec.x;
+        if (this._hoseCornerVec.y > maxY) maxY = this._hoseCornerVec.y;
+        if (this._hoseCornerVec.z > maxZ) maxZ = this._hoseCornerVec.z;
+      }
+      ctx.minX = minX; ctx.minY = minY; ctx.minZ = minZ;
+      ctx.maxX = maxX; ctx.maxY = maxY; ctx.maxZ = maxZ;
+    }
+
+    return this.hoseColliderContexts;
+  }
+
+  private resolveHosePairCollisions(margin = 0.002): void {
+    const count = this.dynamicHoses.length;
+    if (count < 2) return;
+    for (let a = 0; a < count; a++) {
+      for (let b = a + 1; b < count; b++) {
+        const hA = this.dynamicHoses[a];
+        const hB = this.dynamicHoses[b];
+        const minD = hA.getRadius() + hB.getRadius() + margin;
+        const minDSq = minD * minD;
+        const nA = hA.getNodeCount();
+        const nB = hB.getNodeCount();
+        const pA = hA.getPositionsBuffer();
+        const pB = hB.getPositionsBuffer();
+
+        for (let i = 1; i < nA - 1; i++) {
+          const ia = i * 3;
+          for (let j = 1; j < nB - 1; j++) {
+            const jb = j * 3;
+            const dx = pB[jb]     - pA[ia];
+            const dy = pB[jb + 1] - pA[ia + 1];
+            const dz = pB[jb + 2] - pA[ia + 2];
+            const dSq = dx * dx + dy * dy + dz * dz;
+            if (dSq > 1e-10 && dSq < minDSq) {
+              const d = Math.sqrt(dSq);
+              const push = (minD - d) * 0.5 / d;
+              pA[ia]     -= dx * push;
+              pA[ia + 1] -= dy * push;
+              pA[ia + 2] -= dz * push;
+              pB[jb]     += dx * push;
+              pB[jb + 1] += dy * push;
+              pB[jb + 2] += dz * push;
+            }
+          }
+        }
+      }
     }
   }
 
@@ -2026,6 +2723,19 @@ class ThreeViewerEngine {
    */
   public updateDynamicHoses() {
     if (this.dynamicHoses.length === 0 || !this.currentModelRoot) return;
+    if (this.configUrlParams?.visuals?.cables?.enabled) {
+      const cableColConf = this.configUrlParams.visuals.cables.collision;
+      const contexts = this.buildHoseColliderContexts();
+      const floorLocalY = this.computeHoseFloorLocalY();
+      for (let i = 0; i < this.dynamicHoses.length; i++) {
+        this.dynamicHoses[i].solvePhysics(contexts, floorLocalY);
+      }
+      this.resolveHosePairCollisions(Number(cableColConf?.surfaceMargin ?? 0.004) * 0.5);
+      for (let i = 0; i < this.dynamicHoses.length; i++) {
+        this.dynamicHoses[i].rebuildTubeFromSpline();
+      }
+      return;
+    }
     for (let i = 0; i < this.dynamicHoses.length; i++) {
       this.dynamicHoses[i].update();
     }
@@ -2121,10 +2831,7 @@ class ThreeViewerEngine {
           },
           xhr => {
             if (xhr.total > 0) {
-              this.envLoadedSizeText = `${(xhr.total / (1024 * 1024)).toFixed(1)}MB`;
               if (cb) cb(Math.round((xhr.loaded / xhr.total) * 100));
-            } else if (xhr.loaded > 0) {
-              this.envLoadedSizeText = `${(xhr.loaded / (1024 * 1024)).toFixed(1)}MB`;
             }
           },
           err => {
@@ -2270,12 +2977,8 @@ class ThreeViewerEngine {
           resolveMain();
         }, (xhr) => {
           if (xhr.total > 0) {
-            const mb = (xhr.total / (1024 * 1024)).toFixed(1);
-            this.modelLoadedSizeText = `${mb}MB`;
             if (cb) cb(Math.round((xhr.loaded / xhr.total) * 100));
           } else if (xhr.loaded > 0) {
-            const mb = (xhr.loaded / (1024 * 1024)).toFixed(1);
-            this.modelLoadedSizeText = `${mb}MB`;
             if (cb) cb(Math.min(90, Math.round(xhr.loaded / 50000)));
           }
         }, (error) => {
@@ -2295,12 +2998,13 @@ class ThreeViewerEngine {
 
   // ============== COLLISION ENGINE & KINEMATICS ==============
 
-  private getCollisionMeshesForJoint(jointObj: THREE.Object3D): THREE.Mesh[] {
+  private getCollisionMeshesForJoint(jointObj: THREE.Object3D, excludeClampAndCable = false): THREE.Mesh[] {
     const meshes: THREE.Mesh[] = [];
     const collect = (node: THREE.Object3D, isRoot: boolean) => {
       if (!isRoot && node.name && node.name.endsWith('_joint')) return;
       if (!isRoot && node.name && node.name.endsWith('_mesh')) return;
       if (!isRoot && node.name && (node.name.includes('_anchor') || node.name.includes('_piston'))) return;
+      if (excludeClampAndCable && !isRoot && node.name && (node.name.includes('_clamp') || node.name.includes('_cable'))) return;
       if (!isRoot && node.name && node.name.startsWith('base_plate')) return;
 
       if ((node as THREE.Mesh).isMesh) {
@@ -2347,8 +3051,11 @@ class ThreeViewerEngine {
   }
 
   public initPartCollisionColliders(model: THREE.Object3D) {
-    Object.values(this.partColliders).forEach(c => c.dispose());
+    const disposed = new Set<PartCollisionCollider>();
+    Object.values(this.partColliders).forEach(c => { c.dispose(); disposed.add(c); });
+    Object.values(this.hosePartColliders).forEach(c => { if (!disposed.has(c)) c.dispose(); });
     this.partColliders = {};
+    this.hosePartColliders = {};
     this.activeCollisionPairs = [];
     this.pairMaskedTrianglesA.clear();
     this.pairMaskedTrianglesB.clear();
@@ -2369,10 +3076,49 @@ class ThreeViewerEngine {
         (jointId === 'base_joint' ? model.getObjectByName('base') : null);
       if (!jointObj) continue;
 
-      const meshes = this.getCollisionMeshesForJoint(jointObj);
+      const meshes = this.getCollisionMeshesForJoint(jointObj, false);
       if (meshes.length === 0) continue;
 
       this.partColliders[jointId] = new PartCollisionCollider(jointId, jointObj, meshes);
+
+      const hoseMeshes = this.getCollisionMeshesForJoint(jointObj, true);
+      if (hoseMeshes.length === meshes.length) {
+        this.hosePartColliders[jointId] = this.partColliders[jointId];
+      } else if (hoseMeshes.length > 0) {
+        this.hosePartColliders[jointId] = new PartCollisionCollider(jointId, jointObj, hoseMeshes);
+      }
+    }
+
+    // [동적 피스톤 충돌 판정] 각 피스톤 앵커(_anchor)를 독립 강체 콜라이더로 등록 (매 프레임 updateDynamicPistons로 실시간 추적)
+    const pistonExcludedPairs = new Set<string>();
+    for (const piston of this.dynamicPistons) {
+      const anchors = [piston.anchorA, piston.anchorB];
+      for (const anchor of anchors) {
+        if (!anchor || !anchor.name || this.partColliders[anchor.name]) continue;
+        const pMeshes: THREE.Mesh[] = [];
+        const collectPiston = (node: THREE.Object3D, isRoot: boolean) => {
+          if (!isRoot && node.name && (node.name.endsWith('_joint') || node.name.endsWith('_mesh') || node.name.startsWith('base_plate'))) return;
+          if ((node as THREE.Mesh).isMesh) {
+            const m = node as THREE.Mesh;
+            const geoType = m.geometry?.type;
+            const matType = (m.material as any)?.type;
+            if (m.geometry?.attributes?.position && geoType !== 'TorusGeometry' && matType !== 'ShaderMaterial' && !(m.material as any)?.wireframe) {
+              pMeshes.push(m);
+            }
+          }
+          for (let i = 0; i < node.children.length; i++) collectPiston(node.children[i], false);
+        };
+        collectPiston(anchor, true);
+        if (pMeshes.length > 0) {
+          this.partColliders[anchor.name] = new PartCollisionCollider(anchor.name, anchor, pMeshes);
+          this.hosePartColliders[anchor.name] = this.partColliders[anchor.name];
+        }
+      }
+      if (piston.anchorA?.name && piston.anchorB?.name) {
+        const aName = piston.anchorA.name;
+        const bName = piston.anchorB.name;
+        pistonExcludedPairs.add(aName < bName ? `${aName}|${bName}` : `${bName}|${aName}`);
+      }
     }
 
     // [바닥 충돌 판정] Contact Shadow Cube 바닥('base_plate')을 독립 충돌 파츠로 등록
@@ -2382,6 +3128,7 @@ class ThreeViewerEngine {
         this.contactShadowFloor.group,
         [this.contactShadowFloor.cubeMesh]
       );
+      this.hosePartColliders['base_plate'] = this.partColliders['base_plate'];
     }
 
     const ignoreAdjacent = colConf.ignoreAdjacentPairs !== false;
@@ -2393,7 +3140,7 @@ class ThreeViewerEngine {
     const rawPairs: [string, string][] = [];
 
     const normalizeColliderId = (raw: string) => {
-      if (raw === 'base_plate') return 'base_plate';
+      if (raw === 'base_plate' || this.partColliders[raw]) return raw;
       return raw.endsWith('_joint') ? raw : `${raw}_joint`;
     };
 
@@ -2404,6 +3151,7 @@ class ThreeViewerEngine {
       // base_plate는 바닥면이므로 인접 관절 제외 규칙과 무관하게 모든 관절과 충돌 검사
       if (a !== 'base_plate' && b !== 'base_plate' && ignoreAdjacent && this.isAdjacentJointPair(a, b)) return;
       const canon = a < b ? `${a}|${b}` : `${b}|${a}`;
+      if (pistonExcludedPairs.has(canon)) return;
       if (pairSet.has(canon)) return;
       pairSet.add(canon);
       rawPairs.push([a, b]);
@@ -2435,6 +3183,7 @@ class ThreeViewerEngine {
     }
 
     model.updateMatrixWorld(true);
+    this.updateDynamicPistons();
 
     for (const [idA, idB] of this.activeCollisionPairs) {
       const key = `${idA}|${idB}`;
@@ -2451,6 +3200,7 @@ class ThreeViewerEngine {
       if (obj && saved[jDef.id] !== undefined) obj.rotation[jDef.axis as 'x' | 'y' | 'z'] = saved[jDef.id];
     }
     model.updateMatrixWorld(true);
+    this.updateDynamicPistons();
   }
 
   private collectIntersectingTriangles(idA: string, idB: string, outMaskA: Set<number>, outMaskB: Set<number>) {
@@ -2701,6 +3451,7 @@ class ThreeViewerEngine {
     }
 
     this.currentModelRoot.updateMatrixWorld(true);
+    this.updateDynamicPistons();
 
     let hitPair: [string, string] | null = null;
     for (const [idA, idB] of this.activeCollisionPairs) {
@@ -2717,6 +3468,7 @@ class ThreeViewerEngine {
       }
     }
     this.currentModelRoot.updateMatrixWorld(true);
+    this.updateDynamicPistons();
 
     return hitPair;
   }
@@ -3388,8 +4140,11 @@ class ThreeViewerEngine {
       this.contactShadowFloor = null;
       this.contactShadowTargetJoint = null;
     }
-    Object.values(this.partColliders).forEach(c => c.dispose());
+    const disposedColliders = new Set<PartCollisionCollider>();
+    Object.values(this.partColliders).forEach(c => { c.dispose(); disposedColliders.add(c); });
+    Object.values(this.hosePartColliders).forEach(c => { if (!disposedColliders.has(c)) c.dispose(); });
     this.partColliders = {};
+    this.hosePartColliders = {};
     this.activeCollisionPairs = [];
     this.pairMaskedTrianglesA.clear();
     this.pairMaskedTrianglesB.clear();

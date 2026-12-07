@@ -2,12 +2,10 @@
 
 import { useEffect, useRef } from 'react';
 import { initMediaPipe } from '@/lib/mediapipe-utils';
-import { useViewerStore } from '@/store/useViewerStore';
 
 export default function CameraPreview() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const isStarted = useViewerStore(state => state.isStarted);
 
   useEffect(() => {
     if (videoRef.current && canvasRef.current) {

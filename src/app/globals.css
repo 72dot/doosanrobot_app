@@ -2,18 +2,18 @@
 
 @font-face {
   font-family: 'SCDream';
-  src: url('https://72dot.com/viewer/fonts/SCDream4.otf-subset.woff2') format('woff2');
+  src: url('https://72dot.com/viewer/fonts/SCDream4.woff2') format('woff2');
   font-style: normal;
 }
 
 @font-face {
   font-family: 'SCDream';
   font-weight: bold;
-  src: url('https://72dot.com/viewer/fonts/SCDream7.otf-subset.woff2') format('woff2');
+  src: url('https://72dot.com/viewer/fonts/SCDream7.woff2') format('woff2');
   font-style: normal;
 }
 
-@theme inline {
+@theme {
   --color-primary: #0080d1;
   --color-secondary: #00f0ff;
   --color-bg: #ffffff;
