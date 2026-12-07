@@ -4161,6 +4161,7 @@ class ThreeViewerEngine {
   public resetAllJoints() {
     this.glitchEndTime = 0;
     this.wasLimitOrCollisionActive = false;
+    this.lastCollisionPair = null;
     if (this.viewerGlitchEffect) this.viewerGlitchEffect.setActive(false);
     const now = performance.now();
     this.JOINT_CONFIG.forEach(config => {
