@@ -40,7 +40,7 @@ function ViewerContent({ modelName }: { modelName?: string | null }) {
       <StatusPanel />
       
       <div id="copy" className="absolute top-1/2 right-[22px] translate-x-1/2 -translate-y-1/2 -rotate-90 text-[0.7rem] text-[var(--color-gray)] pointer-events-none whitespace-nowrap">
-        © {new Date().getFullYear()} HD Hyundai Robotics
+        © {new Date().getFullYear()} Doosan Robotics
       </div>
       
       <div 
