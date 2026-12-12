@@ -17,17 +17,16 @@ export default function Controls() {
       return;
     }
 
-    // 다음 이동 방향으로의 충돌(COLLISION) 여부 사전 검사
+    // 다음 이동 방향으로의 충돌(COLLISION) 여부 사전 검사 (햅틱 즉시 피드백용, 실제 이동/탈출 제어는 엔진 솔버에 위임)
     const curVal = logicalTargets[id] ?? 0;
-    const hitPair = threeEngine.checkLookAheadCollision(id, curVal + delta * 2.0);
+    const hitPair = threeEngine.checkLookAheadCollision(id, curVal + delta * 1.0);
     if (hitPair) {
-      // 충돌(COLLISION) 상황에서 조작 시 충돌 경고 진동
       triggerHaptic([80, 50, 80]);
-      return;
+    } else {
+      // 정상 터치 시작 시 가벼운 햅틱 (Android User Activation 활성화 유지)
+      triggerHaptic(25);
     }
 
-    // 정상 터치 시작 시 가벼운 햅틱 (Android User Activation 활성화 유지)
-    triggerHaptic(25);
     useViewerStore.getState().resetActivePressLimitHit();
     threeEngine.startMoving(id, delta);
   };

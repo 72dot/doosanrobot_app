@@ -2619,6 +2619,15 @@ class ThreeViewerEngine {
     this.contactShadowFloor.group.updateMatrixWorld(true);
   }
 
+  private syncContactShadowFloor() {
+    if (!this.contactShadowFloor || !this.contactShadowTargetJoint || !this.modelGroup) return;
+    this.contactShadowTargetJoint.updateWorldMatrix(true, false);
+    this.contactShadowTargetJoint.getWorldPosition(this._tempFloorPos);
+    this.contactShadowFloor.group.position.copy(this._tempFloorPos);
+    this.contactShadowFloor.group.quaternion.copy(this.modelGroup.quaternion);
+    this.contactShadowFloor.group.updateMatrixWorld(true);
+  }
+
   private createJointRing(parentObj: THREE.Object3D, jointId: string, visualConfig: any) {
     if (!visualConfig || !visualConfig.enabled) return;
     const debugMode = this.configUrlParams?.visuals.debug;
@@ -3108,15 +3117,14 @@ class ThreeViewerEngine {
           this.currentModelRoot = model;
           this.modelGroup!.add(model);
           model.updateMatrixWorld(true);
+          this.syncContactShadowFloor();
 
-          // 고정 케이블 PBR 세팅 완료 후 동적 케이블(hose1 ~ hoseN) 초기화
+          // 피스톤 → 물리 충돌(BVH) 콜라이더 → 동적 케이블 순서로 초기화 (케이블 초기 보정이 콜라이더를 참조하도록 보장)
+          this.initDynamicPistons(model, visuals.pistons);
+          this.initPartCollisionColliders(model);
           if (visuals.cables && visuals.cables.enabled) {
             this.initDynamicHoses(model, visuals.cables);
           }
-          this.initDynamicPistons(model, visuals.pistons);
-
-          // 물리 충돌(BVH) 콜라이더 및 관절 텔레메트리 초기화
-          this.initPartCollisionColliders(model);
           this.initJointTelemetry();
 
           if (cb) cb(100);
@@ -3211,6 +3219,7 @@ class ThreeViewerEngine {
 
     if (this.modelGroup) this.modelGroup.updateMatrixWorld(true);
     model.updateMatrixWorld(true);
+    this.syncContactShadowFloor();
 
     const candidateJointIds = ['base_joint', ...this.JOINT_CONFIG.map(j => j.id)];
     const uniqueJointIds = Array.from(new Set(candidateJointIds));
@@ -3294,7 +3303,9 @@ class ThreeViewerEngine {
       const a = normalizeColliderId(aRaw);
       const b = normalizeColliderId(bRaw);
       if (a === b || !this.partColliders[a] || !this.partColliders[b]) return;
-      // base_plate는 바닥면이므로 인접 관절 제외 규칙과 무관하게 모든 관절과 충돌 검사
+      // base_joint는 바닥판(base_plate) 위에 고정된 베이스이므로 자이로 회전 시 허위 충돌 방지를 위해 제외
+      if ((a === 'base_joint' && b === 'base_plate') || (a === 'base_plate' && b === 'base_joint')) return;
+      // base_plate는 바닥면이므로 인접 관절 제외 규칙과 무관하게 모든 가동 관절과 충돌 검사
       if (a !== 'base_plate' && b !== 'base_plate' && ignoreAdjacent && this.isAdjacentJointPair(a, b)) return;
       const canon = a < b ? `${a}|${b}` : `${b}|${a}`;
       if (pistonExcludedPairs.has(canon)) return;
@@ -3664,6 +3675,7 @@ class ThreeViewerEngine {
     }
 
     this.currentModelRoot.updateMatrixWorld(true);
+    this.syncContactShadowFloor();
     this.updateDynamicPistons();
 
     let hitPair: [string, string] | null = null;
@@ -3688,6 +3700,7 @@ class ThreeViewerEngine {
       }
     }
     this.currentModelRoot.updateMatrixWorld(true);
+    this.syncContactShadowFloor();
     this.updateDynamicPistons();
 
     return hitPair;
@@ -4206,6 +4219,8 @@ class ThreeViewerEngine {
     if (angle > 0.0001) {
       const axis = new THREE.Vector3(delta.x, delta.y, delta.z).normalize();
       this.modelGroup!.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(axis, angle * 3)); // sensitivity 3
+      this.modelGroup!.updateMatrixWorld(true);
+      this.syncContactShadowFloor();
     }
     this.lastQ = this.smoothQ.clone();
   }
@@ -4284,14 +4299,7 @@ class ThreeViewerEngine {
       this.modelGroup.quaternion.slerp(this.identity, 0.03);
 
       if (this.contactShadowFloor && this.renderer && this.scene) {
-        if (this.contactShadowTargetJoint) {
-          this.contactShadowTargetJoint.updateWorldMatrix(true, false);
-          // 위치: base_joint 월드 위치 추종
-          this.contactShadowTargetJoint.getWorldPosition(this._tempFloorPos);
-          this.contactShadowFloor.group.position.copy(this._tempFloorPos);
-          // 회전: modelGroup Quaternion만 추종 (관절 움직임 무관, 로봇 기울기만 반영)
-          this.contactShadowFloor.group.quaternion.copy(this.modelGroup.quaternion);
-        }
+        this.syncContactShadowFloor();
         this.contactShadowFloor.render(this.renderer, this.scene, this.modelGroup, this.jointRings);
       }
 
