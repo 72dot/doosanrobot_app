@@ -88,15 +88,16 @@ export default function Overlay() {
         {/* Main Widget Card */}
         <section
           aria-label="조작 가이드"
-          className="w-full bg-white/95 rounded-[26px] p-4 border-white/30 shadow-[0_8px_32px_rgba(0,0,0,0.1),_inset_0_1px_0_rgba(255,255,255,0.5)] flex flex-col gap-2"
+          className="w-full bg-white/85 rounded-[26px] p-4 border-white/30 shadow-[0_8px_32px_rgba(0,0,0,0.1),_inset_0_1px_0_rgba(255,255,255,0.5)] flex flex-col gap-2"
         >
+          <img src="/img/doosan_guide.svg" alt="조작 가이드" className="h-24 w-auto mx-auto my-1" />
           {GUIDE_ITEMS.map((item) => (
             <div
               key={item.label}
               className="bg-surface-muted rounded-2xl px-3.5 py-2.5 flex items-center gap-3 shadow-xs"
             >
               <div className="w-9 h-9 rounded-xl bg-primary border border-border-subtle flex items-center justify-center text-white shrink-0 shadow-xs">
-                <span className="material-symbols-outlined text-[20px] leading-none">{item.icon}</span>
+                <span className="material-symbols-outlined bold text-[20px] leading-none">{item.icon}</span>
               </div>
               <div className="flex flex-col text-left min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
