@@ -246,7 +246,7 @@ export const DEFAULT_CABLES_CONFIG: CablesConfig = {
   enabled: false,
   count: 0,
   prefix: 'hose',
-  material: 'doosan.cable',
+  material: 'nrmk.cable',
   radius: 0.03,
   tubularSegments: 48,
   radialSegments: 16,
@@ -2652,9 +2652,9 @@ class ThreeViewerEngine {
   }
 
   /**
-   * 모델 내에서 'doosan.cable' (또는 설정된 재질명 / *_cable 메쉬의 재질)을 찾아 복제 반환
+   * 모델 내에서 'nrmk.cable' (또는 설정된 재질명 / *_cable 메쉬의 재질)을 찾아 복제 반환
    */
-  private extractCableMaterial(model: THREE.Object3D, targetMatName = 'doosan.cable'): THREE.MeshStandardMaterial {
+  private extractCableMaterial(model: THREE.Object3D, targetMatName = 'nrmk.cable'): THREE.MeshStandardMaterial {
     let foundMat: any = null;
     let fallbackCableMeshMat: any = null;
     const targetLower = targetMatName.toLowerCase();
@@ -2702,7 +2702,7 @@ class ThreeViewerEngine {
     if (!cableConfig || !cableConfig.enabled) return;
 
     const prefix = cableConfig.prefix || 'hose';
-    const baseMaterial = this.extractCableMaterial(model, cableConfig.material || 'doosan.cable');
+    const baseMaterial = this.extractCableMaterial(model, cableConfig.material || 'nrmk.cable');
     const customItems = Array.isArray(cableConfig.items) ? cableConfig.items : [];
 
     // count가 명시되어 있으면 1..count, 없으면 items 길이 또는 최대 10개까지 자동 탐색
